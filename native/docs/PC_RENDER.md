@@ -828,6 +828,11 @@ frame is begun before the last but one is through. It needs the window's own que
 neural rendering without generated pictures while Frame Warp is on, which has to turn its picture last. `LARP_PC_RENDER_BESIDE=0`: all on the engine's queue; `normal`: without
 the higher rank. With `LARP_PC_RENDER_NAMES=1` pipelines carry their programs' names in a profiler.
 
+**AMD's pictures are shown beside the next frame.** Where the card is the limit, the first picture of a frame is made only shortly before the engine is at its
+next frame. The engine's own picture, shown at once then, came right behind the generated one, and the next one long after. So it keeps its time, and the next
+frame's pictures wait until it was shown (one frame at the most), in a second set of pictures. That needs the window's own queue: with AMD's generator the window's
+buffers are therefore not Streamline's, also without `LARP_SL_ON_DEMAND=1`. `LARP_FRAME_GENERATION_OVERLAP=0`: the engine's own is shown when its next frame is here.
+
 **The end of a frame beside the next one** (`overlap.rs`; the queues in `submit.rs`). Ray Reconstruction takes 6 ms of a frame at 4K on an RTX 4080 and only computes, and
 what the engine does behind it (exposure, bloom, the interface) is about 2 ms more. The engine has sent the next frame's lists by then, but on one queue they
 wait. So Ray Reconstruction runs on a queue for computing, and what follows it up to the present on a second one for graphics, the window's; the engine's own queue
@@ -1219,6 +1224,7 @@ Milliseconds for the draws of a frame by day, without their pixels (RTX 4080), a
 | `LARP_PRESENT_UNLOCKED=0` | the thread that shows generated pictures keeps the window's lock during a present ("Long frames") |
 | `LARP_CARD_BUSY=driver` | NVIDIA's driver is asked once a second how busy the card is, whether anybody sees it or not; otherwise the figure is our own clock's (`work.rs`) |
 | `LARP_FRAME_GENERATION_EVEN=0` | the first generated picture of a frame is shown at once; otherwise it waits, half a step at the most, until a step has passed since the last picture (`generate.rs`, `Pace`) |
+| `LARP_FRAME_GENERATION_OVERLAP=0` | with AMD's generator, what is left of a frame's pictures is not kept for its time when the engine's next frame is here: the engine's own is shown at once ("Present") |
 | `LARP_PC_RENDER_ROWS_ALL=1` | whatever the card writes into plain rows goes to the title's memory at the frame's end, whether anybody there can read it or not ("What the processor reads") |
 | `LARP_PC_RENDER_ROWS_SAID=1` | the log says each of those copies |
 | `LARP_PC_RENDER_ROWS_LATE=0` | a list of a compute queue copies its rows in front of its word, and the graphics queue waits for that too ("What the processor reads") |

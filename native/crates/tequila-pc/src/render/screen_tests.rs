@@ -1485,7 +1485,7 @@ fn streamline_makes_pictures_between_those_of_a_window() {
     generate::ask(0);
     let none = shows(Round { what: "before any", ..one.clone() });
     assert!(none.told.is_none_or(|[on, ..]| on == 0) && none.between == 0, "{none:?}");
-    if streamline::takes_window(false) {
+    if streamline::takes_window(false, false) {
         assert_eq!(count(), is(false));
     }
     generate::ask(each);
@@ -1502,7 +1502,7 @@ fn streamline_makes_pictures_between_those_of_a_window() {
     let pause = if safe && !streamline::rides_stalls() { 3 } else { 0 };
     let asked_anew = if safe { 3 } else { 0 };
     let menu = if safe { 3 } else { 2 };
-    let first = if is(true) == is(false) && streamline::takes_window(false) { asked_anew } else { new };
+    let first = if is(true) == is(false) && streamline::takes_window(false, false) { asked_anew } else { new };
     right(shows(Round { what: CAPPED, capped: true, frames: 50, empty: 20..30, ..one.clone() }), first + 10 + menu, 2);
     right(shows(Round { what: "in ten bits", ten: true, ..one.clone() }), new, 2);
     right(shows(Round { what: "with black beside it", ten: true, wide: true, ..one.clone() }), new, 2);
@@ -1520,11 +1520,11 @@ fn streamline_makes_pictures_between_those_of_a_window() {
     let off = shows(Round { what: "off", frames: 40, ..one.clone() });
     assert!(off.told.is_none_or(|[on, ..]| on == 0) && off.between == 0, "{off:?}");
     // (That alone makes no new ones.)
-    if streamline::takes_window(false) {
+    if streamline::takes_window(false, false) {
         assert_eq!(count(), is(true));
     }
     generate::ask(each);
-    right(shows(Round { what: "on again", ..one.clone() }), if streamline::takes_window(false) { asked_anew } else { new }, 2);
+    right(shows(Round { what: "on again", ..one.clone() }), if streamline::takes_window(false, false) { asked_anew } else { new }, 2);
     assert_eq!(count(), is(true));
     let named = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
     if named("LARP_FSR_PATH") {

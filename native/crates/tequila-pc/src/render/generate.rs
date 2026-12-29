@@ -773,6 +773,8 @@ pub(super) struct Pace {
     late: Duration,
     /// When the engine's own was last shown.
     shown: Option<Instant>,
+    /// The engine's own may still wait when its next frame is here: the first picture has all the time the card needs.
+    pub(super) patient: bool,
 }
 
 impl Pace {
@@ -831,14 +833,14 @@ impl Pace {
     /// first and come at once with it: 3x and 4x that look like 2x.
     pub(super) fn begins(&mut self, done: u64, now: Instant) -> bool {
         let Some((n, since)) = self.first else { return true };
-        // (The engine's own stays ahead of its next frame.)
+        // (The engine's own stays ahead of its next frame, unless that waits its turn.)
         let others = self.waiting.len() as u32;
         let step = self.every / (others + 1);
         let spare = (step / 4).min(Duration::from_millis(1));
-        let most = step.saturating_sub(spare);
+        let most = if self.patient { self.every } else { step.saturating_sub(spare) };
         let took = now.saturating_duration_since(since);
         // (All are handed over before that frame, however late the card is: with V-Sync the screen takes them one after the other.)
-        let last = self.every.saturating_sub(spare * (others + 1));
+        let last = if self.patient { self.every } else { self.every.saturating_sub(spare * (others + 1)) };
         if done < n && took < last {
             return false;
         }

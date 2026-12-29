@@ -57,6 +57,23 @@ fn a_card_that_is_late_does_not_put_the_engine_s_own_behind_the_next_frame() {
     }
 }
 
+/// (That takes a second set of pictures: `State::overlaps` in `screen_generated.rs`.)
+#[test]
+fn a_card_that_is_late_keeps_the_steps_even_if_the_engine_s_own_may_wait() {
+    for each in 1..=3 {
+        let (mut pace, now) = steady(30);
+        pace.patient = true;
+        pace.plan(now, each, 7);
+        assert!(!pace.begins(6, now + ms(22)), "more than a step is no reason to begin without it");
+        assert!(pace.begins(7, now + ms(23)));
+        let step = ms(30) / (each + 1);
+        (1..=each).for_each(|k| assert_eq!(pace.due(now + ms(23) + step * k).is_some_and(|one| one == One::Real), k == each));
+        // A card that never says so holds nothing up for longer than a frame.
+        pace.plan(now, each, 8);
+        assert!(pace.begins(7, now + ms(31)));
+    }
+}
+
 #[test]
 fn a_count_that_is_not_the_one_asked_for_is_told() {
     // From players' logs: an RTX 3060 at 3x, an RTX 5060 at 3x, an RTX 4060 whose unlocker was set to 6x.
