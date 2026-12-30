@@ -57,6 +57,20 @@ const VEHICLE_CHEAT_CODE: &str = "48 83 EC 28 48 B9 ?? ?? ?? ?? ?? ?? ?? ?? E8";
 /// model is not in yet, so the model is asked for and held here until it is.
 const SPAWN_CODE: &str = "56 48 81 EC E0 07 00 00";
 const SPAWN_CALLS: [usize; 4] = [0x22, 0x81, 0x89, 0x251];
+/// Where the spawn function reads the vehicle it made last (`mov ecx, [id]`), which it takes away before it makes the next, and the vehicle's id for none.
+const SPAWN_LAST: usize = 0x3b;
+const SPAWN_LAST_CODE: &str = "8B 0D ?? ?? ?? ?? E8";
+const NO_VEHICLE: u32 = 0x1_ffff;
+/// What gives an entity from its handle, as GET_ENTITY_POPULATION_TYPE calls it, and where that type is in the entity: four bits from bit 18 on. 6 is an
+/// entity the title does not take away by itself (IS_ENTITY_A_MISSION_ENTITY takes 6 and 7), and no script has to own it.
+const ENTITY_OF: usize = 0x7b_a630;
+const ENTITY_OF_CODE: &str = "56 48 83 EC 20 E8 ?? ?? ?? ?? 48 85 C0 74 1E 48 89 C6 48 8B 00 BA F1 D2 1D 29";
+/// The other way round, as GET_VEHICLE_PED_IS_USING ends with its vehicle: the entity, where to, and the 2 it gives (a new one if it has none).
+const HANDLE_OF: usize = 0x2a_6520;
+const HANDLE_OF_CODE: &str = "41 56 56 57 53 48 83 EC 38 C5 F8 57 C0 48 89 D6 48 89 CF C5 F8 29 44 24 20 41 83 F8 02 74 20";
+const POPULATION: usize = 0xe8;
+const POPULATION_BITS: u32 = 0xf << 18;
+const PERMANENT: u32 = 6 << 18;
 /// The index the lookup leaves for a key it doesn't know.
 const NO_INDEX: u32 = 0x3f_ffff;
 /// How long a model is waited for.
@@ -334,6 +348,55 @@ fn guard_closest_filter() {
     });
 }
 
+/// Has the title forget the vehicle its spawn made last, so that the next one does not take its place.
+fn keep_last(sp: Spawner) -> bool {
+    let at = sp.spawn + SPAWN_LAST;
+    if !code_at(at - base(), SPAWN_LAST_CODE) {
+        return false;
+    }
+    let Some(id) = read::<i32>(at + 2).map(|to| (at + 6).wrapping_add_signed(to as isize)) else { return false };
+    let Some(last) = read::<u32>(id) else { return false };
+    // SAFETY: the spawn's own variable, found through its checked code and written as it writes it; on the script thread.
+    unsafe { (id as *mut u32).write_unaligned(last | NO_VEHICLE) };
+    true
+}
+
+/// Who put the entity that is here in the title's memory into the world: 5 for the traffic.
+pub(super) fn population(entity: usize) -> u32 {
+    read::<u32>(entity + POPULATION).map_or(0, |p| (p & POPULATION_BITS) >> 18)
+}
+
+/// Has the title leave an entity be, however far away and unseen it is. The type it was of; none: not done.
+pub(super) fn stays(e: [u64; 2]) -> Option<u32> {
+    let of = base() + ENTITY_OF;
+    if e[0] == 0 || !code_at(ENTITY_OF, ENTITY_OF_CODE) {
+        return None;
+    }
+    // SAFETY: checked by its code bytes; on the script thread, with a handle the title gave, as its own functions call it.
+    let of: extern "system" fn(*const [u64; 2]) -> usize = unsafe { std::mem::transmute(of) };
+    let at = Some(of(&e)).filter(|&p| plausible(p))? + POPULATION;
+    let was = read::<u32>(at)?;
+    // SAFETY: a field of the entity that was just read, on the thread the title changes it on.
+    unsafe { (at as *mut u32).write_unaligned(was & !POPULATION_BITS | PERMANENT) };
+    Some((was & POPULATION_BITS) >> 18)
+}
+
+/// The handle of the entity that is here in the title's memory.
+pub(super) fn handle_of(entity: usize) -> Option<[u64; 2]> {
+    if !plausible(entity) || !code_at(HANDLE_OF, HANDLE_OF_CODE) || !code_at(ENTITY_OF, ENTITY_OF_CODE) {
+        return None;
+    }
+    let mut e = [0u64; 2];
+    // SAFETY: both checked by their code bytes; on the script thread, with an entity of the title's own pool that is in use, as its own functions call them.
+    let back = unsafe {
+        let handle_of: extern "system" fn(usize, *mut [u64; 2], u32) = std::mem::transmute(base() + HANDLE_OF);
+        let entity_of: extern "system" fn(*const [u64; 2]) -> usize = std::mem::transmute(base() + ENTITY_OF);
+        handle_of(entity, &mut e, 2);
+        if e[0] == 0 { 0 } else { entity_of(&e) }
+    };
+    (back == entity).then_some(e)
+}
+
 fn release(sp: Spawner, request: Option<Box<[u64; 4]>>) {
     if let Some(mut r) = request {
         // SAFETY: as in `spawn`.
@@ -500,6 +563,7 @@ pub(super) fn frame(t: &mut Thread, c: &Ctx, now: Instant) {
         // SAFETY: as in `spawn`.
         let make: extern "system" fn(u64) = unsafe { std::mem::transmute(sp.spawn) };
         s.before = (c.veh, nearest(c));
+        super::drive::before_made();
         make(s.key);
         let r = s.request.take();
         release(sp, r);
@@ -539,7 +603,9 @@ pub(super) fn frame(t: &mut Thread, c: &Ctx, now: Instant) {
             })
         })
         .or_else(|| c.veh.filter(|v| Some(*v) != s.before.0))
-        .or_else(|| near.filter(|v| Some(*v) != s.before.1));
+        .or_else(|| near.filter(|v| Some(*v) != s.before.1))
+        // (Any other than the one asked for would be a stranger in the traffic.)
+        .filter(|v| super::replay::making().is_none() || model(*v) == s.key);
     let Some(v) = found else {
         if now >= s.until {
             t.spawning = None;
@@ -551,7 +617,9 @@ pub(super) fn frame(t: &mut Thread, c: &Ctx, now: Instant) {
     };
     // The title's spawn leaves it up in the air, its physics asleep: on the road nearest the
     // player (when one is near), on its wheels, woken, and nudged down so that it lands.
-    if let Some(home) = super::more::coords(c.ped)
+    // (The traffic's go where nobody is: the player's own car may stand on that road.)
+    if super::replay::making().is_none()
+        && let Some(home) = super::more::coords(c.ped)
         && let Some(n) = super::more::road_node(home)
         && (n[0] - home[0]).hypot(n[1] - home[1]) < ROAD_NEAR
     {
@@ -565,7 +633,19 @@ pub(super) fn frame(t: &mut Thread, c: &Ctx, now: Instant) {
     ent(N::SetVehicleHasBeenOwnedByPlayer, v, &[1]);
     ent(N::SetVehicleInfluencesWantedLevel, v, &[0]);
     call(N::CancelAllPoliceReports, &[]);
-    if c.veh != Some(v) {
+    if super::replay::made(v) {
+        let kept = spawner().is_some_and(keep_last);
+        tracing::info!(kept, "trainer: the vehicle is the traffic's");
+    } else if super::drive::beside(v) {
+        // At the player's right hand, the driver's door towards them, whichever way the title turned it.
+        let at = ent(N::GetOffsetFromEntityInWorldCoords, c.ped, &super::v3([2.3, 0.6, 0.0])).map(|r| super::to_v3(&r));
+        if let (Some(at), Some(turn)) = (at, ent(N::GetEntityRotation, c.ped, &[2])) {
+            super::put(v, at);
+            ent(N::SetEntityRotation, v, &[0, turn[1] & 0xffff_ffff, 2, 1]);
+            ent(N::SetVehicleOnGroundProperly, v, &[0, 0, 0]);
+        }
+        tracing::info!("trainer: the vehicle is left beside the player");
+    } else if c.veh != Some(v) {
         call(N::SetPedIntoVehicle, &[c.ped[0], c.ped[1], v[0], v[1], u64::MAX]);
     }
     t.spawning = None;

@@ -101,7 +101,7 @@ mod view_watch;
 mod visible;
 mod watchdog_table;
 mod water_order;
-mod weather;
+pub(crate) mod weather;
 mod weathers;
 pub mod wide;
 pub mod wide_interface;

@@ -1,0 +1,54 @@
+# Night, city only: on foot downtown, into a car, six sections of 30 s through the city.
+# See README.md. Do not change it: runs are compared section by section.
+# Everything the title would do of its own accord is held: the date, the clock, the weather, the police, the traffic, the lights.
+weather am_sunny
+weatherstays on
+date 21 6 2026
+clockrate 60000000
+clock 5:00
+freeze off
+touch off
+trainer never_wanted on
+trainer everyone_ignores on
+go downtown -419 -358 2.6 350
+ready 15
+population crowd 7
+ready 15
+seed 7
+traffic traffic.txt
+arrive
+go downtown -419 -358 2.6 350
+beside 0x910b1f8191b0be04
+arrive
+camera -421.2 -365.5 5.2 -8 345
+wait 4
+clock 5:00
+measure foot 11
+shot foot
+camera off
+enter
+arrive
+shot in-car
+population crowd 7
+clock 5:00
+clockrate 2400
+drive car.txt 170
+at 6
+measure city-1 30
+shot city-1
+at 42
+measure city-2 30
+shot city-2
+at 78
+measure city-3 30
+shot city-3
+at 114
+measure city-4 30
+shot city-4
+at 150
+measure city-5 30
+shot city-5
+at 186
+measure city-6 30
+shot city-6
+wait 2

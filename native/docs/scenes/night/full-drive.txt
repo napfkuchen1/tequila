@@ -1,0 +1,102 @@
+# From night to sunrise: on foot downtown, into a car, through the city, over the highway to Port Gellhorn.
+# See README.md. Do not change it: runs are compared section by section.
+# Everything the title would do of its own accord is held: the date, the clock, the weather, the police, the traffic, the lights.
+weather am_sunny
+weatherstays on
+date 21 6 2026
+clockrate 60000000
+clock 5:00
+freeze off
+touch off
+trainer never_wanted on
+trainer everyone_ignores on
+go downtown -419 -358 2.6 350
+ready 15
+population crowd 7
+ready 15
+seed 7
+traffic traffic.txt
+arrive
+go downtown -419 -358 2.6 350
+beside 0x910b1f8191b0be04
+arrive
+camera -421.2 -365.5 5.2 -8 345
+wait 4
+clock 5:00
+measure foot 11
+shot foot
+camera off
+enter
+arrive
+shot in-car
+population crowd 7
+clock 5:00
+clockrate 2400
+drive car.txt 170
+at 6
+measure city-1 30
+shot city-1
+at 42
+measure city-2 30
+shot city-2
+at 78
+measure city-3 30
+shot city-3
+at 114
+measure city-4 30
+shot city-4
+at 150
+measure city-5 30
+shot city-5
+at 186
+measure city-6 30
+shot city-6
+at 222
+measure city-7 30
+shot city-7
+at 258
+measure city-8 30
+shot city-8
+at 294
+measure city-9 30
+shot city-9
+at 330
+measure city-10 30
+shot city-10
+at 366
+measure city-11 30
+shot city-11
+at 402
+measure city-12 30
+shot city-12
+at 438
+measure highway-13 30
+shot highway-13
+at 474
+measure highway-14 30
+shot highway-14
+at 510
+measure highway-15 30
+shot highway-15
+at 546
+measure highway-16 30
+shot highway-16
+at 582
+measure highway-17 30
+shot highway-17
+at 618
+measure highway-18 30
+shot highway-18
+at 654
+measure highway-19 30
+shot highway-19
+at 690
+measure highway-20 30
+shot highway-20
+at 726
+measure highway-21 30
+shot highway-21
+at 762
+measure highway-22 30
+shot highway-22
+wait 2
