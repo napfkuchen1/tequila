@@ -75,7 +75,7 @@ mod view_guard;
 mod view_watch;
 mod watchdog_table;
 mod water_order;
-mod weather;
+pub(crate) mod weather;
 mod weathers;
 pub mod wide;
 

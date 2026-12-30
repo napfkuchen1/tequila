@@ -21,7 +21,7 @@
 //! functions each one calls and their arguments, the flags and values used.
 
 use std::sync::{Mutex, OnceLock};
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::scripthook::{self, Native};
@@ -29,7 +29,9 @@ use crate::scripthook::{self, Native};
 mod camera;
 
 mod direct;
+pub(crate) mod drive;
 mod more;
+pub(crate) mod replay;
 pub(crate) mod rows;
 mod tracker;
 pub(crate) mod vehicles;
@@ -1493,7 +1495,7 @@ pub(crate) fn tick() {
     hold_sea();
     let t = guard.get_or_insert_with(Thread::default);
     (|mut t: &mut Thread| {
-        if on == 0 && t.done == 0 && asked == 0 && t.landing.is_none() && WEATHER.load(Ordering::Relaxed) == 0 && t.more.idle() && t.spawning.is_none() && t.untrack.is_none() && spawn == 0 && give == 0 && !loadout && pick == usize::MAX && blasts.is_empty() {
+        if on == 0 && t.done == 0 && asked == 0 && t.landing.is_none() && WEATHER.load(Ordering::Relaxed) == 0 && t.more.idle() && t.spawning.is_none() && t.untrack.is_none() && spawn == 0 && give == 0 && drive::idle() && replay::idle() && !loadout && pick == usize::MAX && blasts.is_empty() {
             return;
         }
         let Some(p) = call(N::PlayerPedId, &[]) else { return };
@@ -1551,6 +1553,11 @@ pub(crate) fn tick() {
         t.done = on;
         more::frame(&mut t.more, &c, on, now);
         direct::frame(&mut t, &c, now);
+        drive::tick();
+        drive::frame(&c, now);
+        drive::follow(&c, now);
+        drive::trip(&c, now);
+        replay::frame(&mut t, &c, now);
         direct::untrack(&mut t, now);
         if pick < WEATHER_STEPS {
             // A weather picked with left or right on a weather row.
@@ -2282,9 +2289,23 @@ enum N {
     SetVehicleIsStolen,
     SetVehicleHasBeenOwnedByPlayer,
     SetVehicleInfluencesWantedLevel,
+    TaskEnterVehicle,
+    TaskVehicleDriveToCoord,
+    ClearPedTasks,
+    SetMillisecondsPerGameMinute,
+    SetClockDate,
+    SetEntityAsMissionEntity,
+    SetEntityCoordsNoOffset,
+    SetEntityCompletelyDisableCollision,
+    SetVehicleSpecialLights,
+    SetEntityNoCollisionEntity,
+    SetEntityAngularVelocity,
+    GetFrameTime,
+    SetVehicleBrakeLights,
+    GetGameTimer,
 }
 
-const COUNT: usize = 164;
+const COUNT: usize = 178;
 
 /// Each [`N`]'s RVA in 1.0.2.1 and the hash its guard names, in [`N`]'s order.
 const TABLE: [Native; COUNT] = [
@@ -2452,6 +2473,20 @@ const TABLE: [Native; COUNT] = [
     Native { rva: 0x4a93af0, hash: 0x200da36593cd037e }, // SetVehicleIsStolen
     Native { rva: 0x4a935a0, hash: 0x12c6863a44a5c057 }, // SetVehicleHasBeenOwnedByPlayer
     Native { rva: 0x4a93970, hash: 0x02afe25d3e7bd0bf }, // SetVehicleInfluencesWantedLevel
+    Native { rva: 0x4bfa020, hash: 0xb92f63573df1af55 }, // TaskEnterVehicle
+    Native { rva: 0x44c9120, hash: 0x9a6288581d5d55d0 }, // TaskVehicleDriveToCoord
+    Native { rva: 0x44bd630, hash: 0xe9500d321e10c3ed }, // ClearPedTasks
+    Native { rva: 0x3cd7780, hash: 0xb7253097fb1124c7 }, // SetMillisecondsPerGameMinute
+    Native { rva: 0x3cd68f0, hash: 0xa9d6be1dfd52cf6d }, // SetClockDate
+    Native { rva: 0x3c12f00, hash: 0xf7d1a79123e63d77 }, // SetEntityAsMissionEntity
+    Native { rva: 0x3c136d0, hash: 0x53e25c7adc65ccae }, // SetEntityCoordsNoOffset
+    Native { rva: 0x3c13540, hash: 0xb7ec78a51fa7f137 }, // SetEntityCompletelyDisableCollision
+    Native { rva: 0x4a94780, hash: 0x1b9107b9a2ddff65 }, // SetVehicleSpecialLights
+    Native { rva: 0x3c14850, hash: 0x7ddc3c721fc840f9 }, // SetEntityNoCollisionEntity
+    Native { rva: 0x3c12e90, hash: 0x6c024422f1cac1ea }, // SetEntityAngularVelocity
+    Native { rva: 0x3e85740, hash: 0xeb31c3c7a18dfdd6 }, // GetFrameTime
+    Native { rva: 0x4a92030, hash: 0x50da6ad7e0691af6 }, // SetVehicleBrakeLights
+    Native { rva: 0x3e85810, hash: 0x582c0998b0981713 }, // GetGameTimer
 ];
 
 
@@ -2731,7 +2766,7 @@ mod tests {
     #[test]
     fn script_functions_are_distinct_and_match_the_impulse_ones() {
         assert_eq!(TABLE.len(), COUNT);
-        assert_eq!(N::SetVehicleInfluencesWantedLevel as usize, COUNT - 1);
+        assert_eq!(N::GetGameTimer as usize, COUNT - 1);
         for (i, a) in TABLE.iter().enumerate() {
             for b in &TABLE[i + 1..] {
                 assert_ne!(a.rva, b.rva);

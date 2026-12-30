@@ -104,6 +104,32 @@ enum Step {
     /// A switch of the trainer's, or an action of its (then whatever is said).
     Trainer(String, bool),
     Weapon(u32),
+    /// The player is given the vehicle of this model (its key).
+    Car(u64),
+    /// Their car goes along the line in this file at so many km/h; none: no more.
+    /// True: by the clock, so that the same second is the same place in every run.
+    Drive(Option<(String, f32, bool)>),
+    /// Nothing before the drive has gone on for so many milliseconds.
+    At(u128),
+    /// The title's random numbers go on from this seed, and nobody goes.
+    Seed(u64),
+    /// A vehicle of this model is put near the player, who is not put in it.
+    Beside(u64),
+    /// The player walks to that vehicle and gets in.
+    Enter,
+    /// The title drives the player's car by the places in the first file, at up to so many km/h in a style of its; the way is written to the second.
+    Trip(String, f32, u64, String),
+    /// Nothing goes on before what `enter`, `trip` or `drive` began is over.
+    Arrive,
+    /// The vehicles of this file go its ways by the drive's clock; none: no more.
+    Traffic(Option<String>),
+    /// Where the title's vehicles go during the drive is written to this file.
+    Record(String),
+    /// A minute of the title's clock lasts so many milliseconds.
+    ClockRate(u32),
+    Date(u32, u32, u32),
+    /// The weather stays as it is.
+    WeatherStays(bool),
 }
 
 /// Explosions of one kind, one every so many milliseconds for so long, so far in front of the picture (or around the player).
@@ -148,6 +174,8 @@ enum Population {
     /// The same as in the last run with this seed, as near as it can be had: all go, the title's random numbers begin at the seed, and the streets are
     /// filled at once. (After that everybody goes their way, by the time that passes.)
     Fixed(u64),
+    /// The same, but nobody drives: the traffic is the scene's own (`traffic`).
+    Crowd(u64),
 }
 
 /// Before the streets are filled whoever was there has this long to go; and the filling is waited for at most so long.
@@ -358,7 +386,8 @@ fn step(words: &[&str]) -> Result<Step, String> {
             ["off"] => Ok(Step::Population(Population::Off)),
             ["fixed"] => Ok(Step::Population(Population::Fixed(1))),
             ["fixed", seed] => Ok(Step::Population(Population::Fixed(seed.parse().map_err(|_| format!("population: the seed `{seed}` is no whole number"))?))),
-            _ => Err("`population` takes natural, off or fixed [SEED]".into()),
+            ["crowd", seed] => Ok(Step::Population(Population::Crowd(seed.parse().map_err(|_| format!("population: the seed `{seed}` is no whole number"))?))),
+            _ => Err("`population` takes natural, off, fixed [SEED] or crowd SEED".into()),
         },
         "empty" => match rest {
             [] | ["on"] => Ok(Step::Empty(true)),
@@ -409,11 +438,48 @@ fn step(words: &[&str]) -> Result<Step, String> {
             [key, "off"] if crate::trainer::action_index(key).is_some() => Ok(Step::Trainer((*key).into(), false)),
             _ => Err("`trainer` takes one of the trainer's KEYS [on|off]".into()),
         },
+        "car" => {
+            let id = one("KEY, in hexadecimal")?;
+            u64::from_str_radix(id.trim_start_matches("0x"), 16).map(Step::Car).map_err(|_| format!("car `{id}` is no hexadecimal number"))
+        }
+        "beside" => {
+            let id = one("KEY, in hexadecimal")?;
+            u64::from_str_radix(id.trim_start_matches("0x"), 16).map(Step::Beside).map_err(|_| format!("beside `{id}` is no hexadecimal number"))
+        }
+        "enter" if rest.is_empty() => Ok(Step::Enter),
+        "at" => Ok(Step::At((number(one("SECONDS")?, "seconds")?.max(0.0) * 1000.0) as u128)),
+        "seed" => one("NUMBER")?.parse().map(Step::Seed).map_err(|_| "seed: want a whole number".into()),
+        "traffic" => Ok(Step::Traffic(Some(one("FILE, or off")?).filter(|f| *f != "off").map(Into::into))),
+        "record" => Ok(Step::Record(one("FILE")?.into())),
+        "clockrate" => match one("MILLISECONDS")?.parse() {
+            Ok(ms @ 1..=2_000_000_000) => Ok(Step::ClockRate(ms)),
+            _ => Err("clockrate: want 1 to 2000000000 milliseconds for a minute of the title's".into()),
+        },
+        "date" => match rest.iter().map(|w| w.parse().ok()).collect::<Option<Vec<u32>>>().as_deref() {
+            Some(&[d @ 1..=28, m @ 1..=12, y @ 2000..=2100]) => Ok(Step::Date(d, m, y)),
+            _ => Err("`date` takes DAY MONTH YEAR, the day no later than the 28th".into()),
+        },
+        "weatherstays" => match one("on or off")? {
+            "on" => Ok(Step::WeatherStays(true)),
+            "off" => Ok(Step::WeatherStays(false)),
+            other => Err(format!("weatherstays `{other}`: want on or off")),
+        },
+        "arrive" if rest.is_empty() => Ok(Step::Arrive),
+        "trip" => match rest {
+            [places, kmh, style, out] => Ok(Step::Trip((*places).into(), number(kmh, "km/h")?, style.parse().map_err(|_| format!("trip: the style `{style}` is no whole number"))?, (*out).into())),
+            _ => Err("`trip` takes PLACES KMH STYLE OUT".into()),
+        },
+        "drive" => match rest {
+            ["off"] => Ok(Step::Drive(None)),
+            [file, kmh] => Ok(Step::Drive(Some(((*file).into(), number(kmh, "km/h")?, false)))),
+            [file, kmh, "timed"] => Ok(Step::Drive(Some(((*file).into(), number(kmh, "km/h")?, true)))),
+            _ => Err("`drive` takes FILE KMH [timed], or off".into()),
+        },
         "weapon" => {
             let id = one("ID, in hexadecimal")?;
             u32::from_str_radix(id.trim_start_matches("0x"), 16).map(Step::Weapon).map_err(|_| format!("weapon `{id}` is no hexadecimal number"))
         }
-        _ => Err(format!("`{verb}` is not a step: go, clock, weather, wait, ready, shot, camera, fly, touch, focus, zone, population, freeze, empty, player, key, set, explode, hold, trainer or weapon")),
+        _ => Err(format!("`{verb}` is not a step: go, clock, weather, wait, ready, shot, camera, fly, touch, focus, zone, population, freeze, empty, player, key, set, explode, hold, trainer, weapon, date, clockrate, weatherstays, seed, car, beside, enter, drive, at, traffic, record, trip, arrive or measure")),
     }
 }
 
@@ -470,7 +536,7 @@ enum Doing {
     Wait { until_ms: u128 },
     Measure { name: String, ms: u128, until_ms: u128 },
     /// The streets are filled: since when, with which seed, and whether it was asked for.
-    Fill { since_ms: u128, seed: u64, asked: bool },
+    Fill { since_ms: u128, seed: u64, asked: bool, crowd: bool },
     /// One leg of a flight: the camera is on its way.
     Fly { from: Pose, to: Pose, began_ms: u128, ms: u128 },
     /// Until the PC renderer has every pipeline it asked for, for [`STILL_MS`] together (`since_ms`), or that long.
@@ -769,7 +835,15 @@ impl Scene {
                                 return Some(End::Lost("population: the title's random generator is not where it should be".into()));
                             }
                             self.hold.set_density(Some(1.0));
-                            self.doing = Doing::Fill { since_ms: now, seed, asked: false };
+                            self.doing = Doing::Fill { since_ms: now, seed, asked: false, crowd: false };
+                        }
+                        Step::Population(Population::Crowd(seed)) => {
+                            world.clear_population();
+                            if !world.seed(seed) {
+                                return Some(End::Lost("population: the title's random generator is not where it should be".into()));
+                            }
+                            self.hold.set_crowd_only();
+                            self.doing = Doing::Fill { since_ms: now, seed, asked: false, crowd: true };
                         }
                         Step::Zone(name) => {
                             tracing::info!("scene: zone {name}, {}", stamp(frame));
@@ -789,6 +863,65 @@ impl Scene {
                                 tracing::info!("scene: trainer: {key} {on}, {}", stamp(frame));
                                 if crate::trainer::ACTIONS[i].toggle { crate::trainer::set_on(i, on) } else { crate::trainer::fire(i) }
                             }
+                        }
+                        Step::Car(key) => {
+                            tracing::info!("scene: car {key:#x} for the player, {}", stamp(frame));
+                            crate::trainer::spawn_vehicle(key);
+                        }
+                        Step::Beside(key) => {
+                            tracing::info!("scene: car {key:#x} beside the player, {}", stamp(frame));
+                            crate::trainer::drive::put_beside();
+                            crate::trainer::spawn_vehicle(key);
+                        }
+                        Step::Enter => {
+                            tracing::info!("scene: the player gets in, {}", stamp(frame));
+                            crate::trainer::drive::enter();
+                        }
+                        Step::Trip(places, kmh, style, out) => {
+                            tracing::info!("scene: trip {places} {kmh} km/h {style:#x}, {}", stamp(frame));
+                            if let Err(why) = crate::trainer::drive::go_trip(&places, kmh, style, &out) {
+                                return Some(End::Lost(why));
+                            }
+                        }
+                        Step::Arrive if crate::trainer::drive::busy() => {
+                            self.next -= 1;
+                            return None;
+                        }
+                        Step::Arrive => tracing::info!("scene: arrived, {}", stamp(frame)),
+                        Step::Drive(line) => {
+                            tracing::info!("scene: drive {line:?}, {}", stamp(frame));
+                            if let Err(why) = crate::trainer::drive::ask(line.as_ref().map(|(file, kmh, timed)| (file.as_str(), *kmh, *timed))) {
+                                return Some(End::Lost(why));
+                            }
+                        }
+                        // (A picture takes now longer, now shorter: what follows it is at the same place all the same.)
+                        Step::At(_) if crate::trainer::drive::has_no_car() => return Some(End::Lost("drive: the player is in no vehicle".into())),
+                        Step::At(ms) if crate::trainer::drive::under_way().is_none_or(|went| went.as_millis() < ms) && crate::trainer::drive::busy() => {
+                            self.next -= 1;
+                            return None;
+                        }
+                        Step::At(ms) => tracing::info!("scene: {:.1} s on the way{}, {}", ms as f64 / 1000.0, crate::trainer::replay::told().map_or(String::new(), |t| format!(", traffic: {t}")), stamp(frame)),
+                        Step::Traffic(file) => {
+                            tracing::info!("scene: traffic {file:?}, {}", stamp(frame));
+                            if let Err(why) = crate::trainer::replay::traffic(file.as_deref()) {
+                                return Some(End::Lost(why));
+                            }
+                        }
+                        Step::Record(file) => {
+                            tracing::info!("scene: record {file}, {}", stamp(frame));
+                            if let Err(why) = crate::trainer::replay::record(&file) {
+                                return Some(End::Lost(why));
+                            }
+                        }
+                        Step::ClockRate(ms) => crate::trainer::replay::world(crate::trainer::replay::World::Rate(ms)),
+                        Step::Date(d, m, y) => crate::trainer::replay::world(crate::trainer::replay::World::Date(d, m, y)),
+                        Step::WeatherStays(on) => crate::trainer::replay::world(crate::trainer::replay::World::Weather(on)),
+                        Step::Seed(seed) => {
+                            if !world.seed(seed) {
+                                return Some(End::Lost("seed: the title's random generator is not where it should be".into()));
+                            }
+                            *SEED.lock().unwrap_or_else(|e| e.into_inner()) = Some(seed);
+                            tracing::info!("scene: random numbers from seed {seed}, {}", stamp(frame));
                         }
                         Step::Weapon(id) => {
                             tracing::info!("scene: weapon {id:#x} for the player, {}", stamp(frame));
@@ -811,6 +944,7 @@ impl Scene {
                                 Ok(hash) => world.weather_is(hash),
                                 Err(_) => world.set_weather(joaat(&name)),
                             }
+                            crate::engine::weather::kept_anew();
                             tracing::info!("scene: weather {name}, {}", stamp(frame));
                         }
                         Step::Wait(ms) => self.doing = Doing::Wait { until_ms: now + ms },
@@ -891,18 +1025,19 @@ impl Scene {
                     let times = latest(&crate::render::frames::last_minute(), *ms as f32);
                     let long: f32 = times.iter().sum();
                     tracing::info!("scene: measure {name}: {} frames in {long:.0} ms, {:.1} a second, {}", times.len(), 1000.0 * times.len() as f32 / long.max(1.0), stamp(frame));
+                    tracing::info!("scene: score {name}: {}", numbers(&times));
                     if let Some(bench) = &mut self.bench {
                         bench.takes(name, times);
                     }
                     self.doing = Doing::Next;
                 }
-                Doing::Fill { since_ms, seed, asked } => {
+                Doing::Fill { since_ms, seed, asked, crowd } => {
                     let went = (self.ms)().saturating_sub(*since_ms);
                     if !*asked {
                         if went >= GONE_MS {
                             // (Once more: whoever went and came meanwhile drew from the same numbers.)
                             world.seed(*seed);
-                            world.fill_population();
+                            if *crowd { world.fill_crowd() } else { world.fill_population() }
                             *asked = true;
                         }
                         return None;
@@ -1017,6 +1152,18 @@ fn tick(frame: u32, ped_exists: bool, world: &dyn World) {
     }
 }
 
+/// What a scene's last `seed` said.
+static SEED: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
+
+/// Just before the title makes a vehicle for a scene, whose model took now longer, now shorter to load: from the seed of the last `seed` again, so that
+/// the vehicle's colour and parts are the same in every run. `more`: added to it, for the vehicles of the traffic to differ.
+pub(crate) fn seed_again(more: u64) {
+    let seed = *SEED.lock().unwrap_or_else(|e| e.into_inner());
+    if let (Some(seed), base @ 1..) = (seed, crate::scripthook::base()) {
+        world::seed_random(base, seed.wrapping_add(more));
+    }
+}
+
 /// The scene file, read (at most 1 MiB) and parsed.
 fn read(file: &Path) -> Result<Vec<Step>, String> {
     use std::io::Read;
@@ -1025,7 +1172,24 @@ fn read(file: &Path) -> Result<Vec<Step>, String> {
     if content.len() > 1_048_576 {
         return Err("the scene is over 1 MiB".into());
     }
-    parse(&content)
+    let mut steps = parse(&content)?;
+    beside_scene(&mut steps, file.parent().unwrap_or(Path::new("")));
+    Ok(steps)
+}
+
+/// The files a scene names are looked for beside it, so that a folder of scenes runs wherever it lies.
+fn beside_scene(steps: &mut [Step], folder: &Path) {
+    let whole = |name: &mut String| *name = folder.join(&*name).to_string_lossy().into_owned();
+    for step in steps {
+        match step {
+            Step::Drive(Some((line, ..))) | Step::Traffic(Some(line)) | Step::Record(line) => whole(line),
+            Step::Trip(places, _, _, out) => {
+                whole(places);
+                whole(out);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Where the shots go: `LARP_SCENE_SHOTS`; else the folder of the run's log
@@ -1570,6 +1734,24 @@ mod tests {
         };
         let (at_once, later, never) = (ticks(0).unwrap(), ticks(50).unwrap(), ticks(u32::MAX).unwrap());
         assert!(later == at_once + 50 && never > later && never <= at_once + 600, "{at_once} {later} {never}");
+    }
+
+    #[test]
+    fn the_files_of_a_scene_are_beside_it() {
+        let mut steps = parse("drive line.txt 170 timed\ndrive off\nat 6\nseed 7\ntrip places.txt 90 786603 way.txt").unwrap();
+        beside_scene(&mut steps, Path::new("scenes"));
+        let there = |name: &str| Path::new("scenes").join(name).to_string_lossy().into_owned();
+        assert_eq!(
+            steps,
+            [
+                Step::Drive(Some((there("line.txt"), 170.0, true))),
+                Step::Drive(None),
+                Step::At(6000),
+                Step::Seed(7),
+                Step::Trip(there("places.txt"), 90.0, 786_603, there("way.txt")),
+            ]
+        );
+        assert!(parse("drive line.txt").is_err() && parse("drive line.txt 170 late").is_err());
     }
 
     #[test]
