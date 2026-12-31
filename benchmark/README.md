@@ -24,7 +24,7 @@ To run:
 - the game, title build 1.0.2.1
 - an ordinary Tequila, installed or unpacked. It lends its upscalers and is only read
 - [Python](https://python.org) 3.10 or newer, with Pillow: `python -m pip install pillow`
-- a build of Tequila that has the scenes, see [Build](#build). Releases up to v1.0.0 do not have them
+- a build of Tequila that has the scenes, see [Build](#build). Releases up to v1.1.0 do not have them
 - a save after the prologue, not in the middle of a mission. It is copied once from Tequila; your own save is not touched
 
 To build:
@@ -52,7 +52,7 @@ In the folder `bench`:
 
 This builds the commit that is checked out, without changes that are not committed, from a fresh copy and without leftovers. It takes about 5 to 10 minutes and ends up in the data folder as `build-<version>-<commit>`. Releases, commits, branches (`origin/main`) and pull requests (`pr:450`) can be built the same way; `python versions.py -h` shows all options.
 
-A version from before the scenes were part of Tequila gets them added while it is built. That works for v1.0.0 and what is based on it. If a version has changed the same places in the code, the script says so and stops.
+A version from before the scenes were part of Tequila gets them added while it is built. That works for v1.1.0 and what is based on it. If a version has changed the same places in the code, the script says so and stops.
 
 A pull request is foreign code that runs on your PC. It is built only after you have read it and named exactly that commit with `--reviewed`.
 
@@ -130,8 +130,8 @@ Settings, in turn. The first is the base:
 
 Versions, commits, branches and pull requests. What has no build yet is built first:
 
-    python versions.py v1.0.0 HEAD --plan
-    python versions.py v1.0.0 HEAD
+    python versions.py v1.1.0 HEAD --plan
+    python versions.py v1.1.0 HEAD
     python versions.py pr:450 --reviewed 1a2b3c4d5
 
 `--plan` only shows what would happen. A pull request alone is measured against exactly the commit it branches off.
