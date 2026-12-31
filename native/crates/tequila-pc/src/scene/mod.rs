@@ -17,6 +17,10 @@
 //! `LARP_SCENE_SHOTS`, else the folder of `LARP_LOG_FILE`, else a `scenes`
 //! folder beside the title's temp folder.
 //!
+//! `LARP_SCENE_CURTAIN=1` covers the picture from a `go` until its place is
+//! ready and something begins there (a drive, a flight, a `lookon`, a measure
+//! or a shot), and says on the cover what comes next.
+//!
 //! `LARP_SCENE_END=quit` ends the title after the last step (as on a close);
 //! the default, `stay`, lets the run go on with the world as it was before the
 //! scene's holds.
@@ -55,7 +59,7 @@ use world::{World, camera_away};
 /// presenting, or the picture was never read back.
 const SHOT_MOST_MS: u128 = 30_000;
 /// No pipeline may be asked for in this long before the PC renderer counts as ready.
-const STILL_MS: u128 = 3_000;
+const STILL_MS: u128 = 1_500;
 /// Ticks the player ped must be there, and then ticks of the world after
 /// that, before the first step (about eight seconds of frames).
 const READY_TICKS: u32 = 60;
@@ -99,11 +103,41 @@ enum Step {
     Set(String, String),
     /// Explosions from here on, beside the steps that follow.
     Explode(Blasts),
+    Gunfire(Gunfire),
     /// A control of the title's is held at a value for so long, beside the steps that follow.
     Hold(String, f32, u128),
     /// A switch of the trainer's, or an action of its (then whatever is said).
     Trainer(String, bool),
     Weapon(u32),
+    /// The player is given the vehicle of this model (its key).
+    Car(u64),
+    /// Their car goes along the line in this file at so many km/h; none: no more.
+    /// True: by the clock, so that the same second is the same place in every run.
+    Drive(Option<(String, f32, bool)>),
+    /// Nothing before the drive has gone on for so many milliseconds.
+    At(u128),
+    /// The title's random numbers go on from this seed, and nobody goes.
+    Seed(u64),
+    /// A vehicle of this model is put near the player, who is not put in it.
+    Beside(u64),
+    /// The player walks to that vehicle and gets in.
+    Enter,
+    /// The title drives the player's car by the places in the first file, at up to so many km/h in a style of its; the way is written to the second.
+    Trip(String, f32, u64, String),
+    /// Nothing goes on before what `enter`, `trip` or `drive` began is over.
+    Arrive,
+    /// The vehicles of this file go its ways by the drive's clock; none: no more.
+    Traffic(Option<String>),
+    /// Where the title's vehicles go during the drive is written to this file.
+    LookOn,
+    /// The player walks as this file says, and the picture is taken from its camera; none: no longer.
+    Walk(Option<String>),
+    Record(String),
+    /// A minute of the title's clock lasts so many milliseconds.
+    ClockRate(u32),
+    Date(u32, u32, u32),
+    /// The weather stays as it is.
+    WeatherStays(bool),
 }
 
 /// Explosions of one kind, one every so many milliseconds for so long, so far in front of the picture (or around the player).
@@ -139,6 +173,37 @@ impl Blasts {
     }
 }
 
+/// Two sides that shoot at each other.
+#[derive(Debug, Clone, PartialEq)]
+struct Gunfire {
+    weapon: u32,
+    ms: u128,
+    every: u128,
+    sides: [[f32; 3]; 2],
+    /// When it began, and how many shots there were.
+    since: Option<u128>,
+    count: u32,
+}
+
+impl Gunfire {
+    /// From where to where the next shot goes, if its time has come: always the same shots in the same order, some metres beside the other side.
+    fn next(&mut self, now: u128) -> Option<([f32; 3], [f32; 3])> {
+        let since = *self.since.get_or_insert(now);
+        if now.saturating_sub(since) < u128::from(self.count) * self.every {
+            return None;
+        }
+        self.count += 1;
+        let part = |by: f32| (self.count as f32 * by).fract() - 0.5;
+        // (Bursts of five, by turns.)
+        let side = (self.count as usize / 5) % 2;
+        let (from, mut to) = (self.sides[side], self.sides[1 - side]);
+        to[0] += part(0.618_034) * 5.0;
+        to[1] += part(0.754_877_7) * 5.0;
+        to[2] += part(0.569_840_3) * 1.5;
+        Some((from, to))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Population {
     /// Whom the title puts there.
@@ -148,6 +213,8 @@ enum Population {
     /// The same as in the last run with this seed, as near as it can be had: all go, the title's random numbers begin at the seed, and the streets are
     /// filled at once. (After that everybody goes their way, by the time that passes.)
     Fixed(u64),
+    /// The same, but nobody drives: the traffic is the scene's own (`traffic`). And so many times as many as the title would have.
+    Crowd(u64, f32),
 }
 
 /// Before the streets are filled whoever was there has this long to go; and the filling is waited for at most so long.
@@ -358,7 +425,12 @@ fn step(words: &[&str]) -> Result<Step, String> {
             ["off"] => Ok(Step::Population(Population::Off)),
             ["fixed"] => Ok(Step::Population(Population::Fixed(1))),
             ["fixed", seed] => Ok(Step::Population(Population::Fixed(seed.parse().map_err(|_| format!("population: the seed `{seed}` is no whole number"))?))),
-            _ => Err("`population` takes natural, off or fixed [SEED]".into()),
+            ["crowd", seed, times @ ..] if times.len() < 2 => {
+                let seed = seed.parse().map_err(|_| format!("population: the seed `{seed}` is no whole number"))?;
+                let times = times.first().map_or(Ok(1.0), |t| t.parse::<f32>()).ok().filter(|t| (0.0..=10.0).contains(t)).ok_or("population: TIMES is 0 to 10")?;
+                Ok(Step::Population(Population::Crowd(seed, times)))
+            }
+            _ => Err("`population` takes natural, off, fixed [SEED] or crowd SEED [TIMES]".into()),
         },
         "empty" => match rest {
             [] | ["on"] => Ok(Step::Empty(true)),
@@ -400,6 +472,23 @@ fn step(words: &[&str]) -> Result<Step, String> {
             }
             _ => Err("`explode` takes KIND SCALE SECONDS EVERY NEAR FAR DOWN".into()),
         },
+        "gunfire" => match rest {
+            [weapon, seconds, every, ax, ay, az, bx, by, bz] => {
+                let every = number(every, "seconds between")?;
+                if every < 0.03 {
+                    return Err(format!("gunfire: one every {every} seconds is too often"));
+                }
+                Ok(Step::Gunfire(Gunfire {
+                    weapon: u32::from_str_radix(weapon.trim_start_matches("0x"), 16).map_err(|_| format!("gunfire: the weapon `{weapon}` is no hexadecimal number"))?,
+                    ms: (number(seconds, "seconds")?.max(0.0) * 1000.0) as u128,
+                    every: (every * 1000.0) as u128,
+                    sides: [[number(ax, "X")?, number(ay, "Y")?, number(az, "Z")?], [number(bx, "X")?, number(by, "Y")?, number(bz, "Z")?]],
+                    since: None,
+                    count: 0,
+                }))
+            }
+            _ => Err("`gunfire` takes WEAPON SECONDS EVERY X Y Z X Y Z".into()),
+        },
         "hold" => match rest {
             [control, value, seconds] if word_name(control) => Ok(Step::Hold((*control).into(), number(value, "value")?, (number(seconds, "seconds")?.max(0.0) * 1000.0) as u128)),
             _ => Err("`hold` takes CONTROL VALUE SECONDS".into()),
@@ -409,11 +498,50 @@ fn step(words: &[&str]) -> Result<Step, String> {
             [key, "off"] if crate::trainer::action_index(key).is_some() => Ok(Step::Trainer((*key).into(), false)),
             _ => Err("`trainer` takes one of the trainer's KEYS [on|off]".into()),
         },
+        "car" => {
+            let id = one("KEY, in hexadecimal")?;
+            u64::from_str_radix(id.trim_start_matches("0x"), 16).map(Step::Car).map_err(|_| format!("car `{id}` is no hexadecimal number"))
+        }
+        "beside" => {
+            let id = one("KEY, in hexadecimal")?;
+            u64::from_str_radix(id.trim_start_matches("0x"), 16).map(Step::Beside).map_err(|_| format!("beside `{id}` is no hexadecimal number"))
+        }
+        "enter" if rest.is_empty() => Ok(Step::Enter),
+        "at" => Ok(Step::At((number(one("SECONDS")?, "seconds")?.max(0.0) * 1000.0) as u128)),
+        "seed" => one("NUMBER")?.parse().map(Step::Seed).map_err(|_| "seed: want a whole number".into()),
+        "traffic" => Ok(Step::Traffic(Some(one("FILE, or off")?).filter(|f| *f != "off").map(Into::into))),
+        "lookon" if rest.is_empty() => Ok(Step::LookOn),
+        "walk" => Ok(Step::Walk(Some(one("FILE, or off")?).filter(|f| *f != "off").map(Into::into))),
+        "record" => Ok(Step::Record(one("FILE")?.into())),
+        "clockrate" => match one("MILLISECONDS")?.parse() {
+            Ok(ms @ 1..=2_000_000_000) => Ok(Step::ClockRate(ms)),
+            _ => Err("clockrate: want 1 to 2000000000 milliseconds for a minute of the title's".into()),
+        },
+        "date" => match rest.iter().map(|w| w.parse().ok()).collect::<Option<Vec<u32>>>().as_deref() {
+            Some(&[d @ 1..=28, m @ 1..=12, y @ 2000..=2100]) => Ok(Step::Date(d, m, y)),
+            _ => Err("`date` takes DAY MONTH YEAR, the day no later than the 28th".into()),
+        },
+        "weatherstays" => match one("on or off")? {
+            "on" => Ok(Step::WeatherStays(true)),
+            "off" => Ok(Step::WeatherStays(false)),
+            other => Err(format!("weatherstays `{other}`: want on or off")),
+        },
+        "arrive" if rest.is_empty() => Ok(Step::Arrive),
+        "trip" => match rest {
+            [places, kmh, style, out] => Ok(Step::Trip((*places).into(), number(kmh, "km/h")?, style.parse().map_err(|_| format!("trip: the style `{style}` is no whole number"))?, (*out).into())),
+            _ => Err("`trip` takes PLACES KMH STYLE OUT".into()),
+        },
+        "drive" => match rest {
+            ["off"] => Ok(Step::Drive(None)),
+            [file, kmh] => Ok(Step::Drive(Some(((*file).into(), number(kmh, "km/h")?, false)))),
+            [file, kmh, "timed"] => Ok(Step::Drive(Some(((*file).into(), number(kmh, "km/h")?, true)))),
+            _ => Err("`drive` takes FILE KMH [timed], or off".into()),
+        },
         "weapon" => {
             let id = one("ID, in hexadecimal")?;
             u32::from_str_radix(id.trim_start_matches("0x"), 16).map(Step::Weapon).map_err(|_| format!("weapon `{id}` is no hexadecimal number"))
         }
-        _ => Err(format!("`{verb}` is not a step: go, clock, weather, wait, ready, shot, camera, fly, touch, focus, zone, population, freeze, empty, player, key, set, explode, hold, trainer or weapon")),
+        _ => Err(format!("`{verb}` is not a step: go, clock, weather, wait, ready, shot, camera, fly, touch, focus, zone, population, freeze, empty, player, key, set, explode, gunfire, hold, trainer, weapon, date, clockrate, weatherstays, seed, car, beside, enter, drive, at, traffic, lookon, walk, record, trip, arrive or measure")),
     }
 }
 
@@ -470,7 +598,7 @@ enum Doing {
     Wait { until_ms: u128 },
     Measure { name: String, ms: u128, until_ms: u128 },
     /// The streets are filled: since when, with which seed, and whether it was asked for.
-    Fill { since_ms: u128, seed: u64, asked: bool },
+    Fill { since_ms: u128, seed: u64, asked: bool, crowd: bool },
     /// One leg of a flight: the camera is on its way.
     Fly { from: Pose, to: Pose, began_ms: u128, ms: u128 },
     /// Until the PC renderer has every pipeline it asked for, for [`STILL_MS`] together (`since_ms`), or that long.
@@ -502,6 +630,8 @@ struct Scene {
     theirs: bool,
     /// A measure they touched is thrown away and begins again, with what settles the world before it.
     resettles: bool,
+    /// A cover lies over the picture on the way from one place to the next ([`Self::curtain`]).
+    curtains: bool,
     /// `touch off`: a touch hands nothing over.
     deaf: bool,
     /// When the last leg of a flight was over, by the file.
@@ -514,6 +644,7 @@ struct Scene {
     bench: Option<bench::Bench>,
     /// What goes on beside the steps: explosions, and controls held until a time.
     blasts: Vec<Blasts>,
+    gunfire: Vec<Gunfire>,
     held: Vec<(u32, f32, u128)>,
 }
 
@@ -593,7 +724,7 @@ fn steps(times: &[f32], whole: f32) -> String {
 impl Scene {
     fn new(steps: Vec<Step>, shots: &Path, pictures: Box<dyn Pictures>, ms: fn() -> u128, touched: fn() -> Option<Duration>) -> Self {
         let shots = shots.to_path_buf();
-        Scene { steps, next: 0, doing: Doing::World(0), ready: 0, shots, pictures, ms, hold: Hold::default(), went: false, place: None, clock: None, strayed: false, returns: false, touched, theirs: false, resettles: true, deaf: false, flown_ms: None, flight: None, zone: None, score: Score::default(), bench: None, blasts: Vec::new(), held: Vec::new() }
+        Scene { steps, next: 0, doing: Doing::World(0), ready: 0, shots, pictures, ms, hold: Hold::default(), went: false, place: None, clock: None, strayed: false, returns: false, touched, theirs: false, resettles: true, curtains: false, deaf: false, flown_ms: None, flight: None, zone: None, score: Score::default(), bench: None, blasts: Vec::new(), gunfire: Vec::new(), held: Vec::new() }
     }
 
     /// What the log calls the place the scene is at.
@@ -605,6 +736,21 @@ impl Scene {
     fn flies_on(&self) -> bool {
         let mut next = self.steps.get(self.next..).unwrap_or_default().iter();
         next.find(|s| !matches!(s, Step::Clock(..) | Step::Weather(_))).is_some_and(|s| matches!(s, Step::Fly(..)))
+    }
+
+    /// With `LARP_SCENE_CURTAIN=1` a cover lies over the picture from a `go` until its place is ready and something begins there. What this step
+    /// changes of that: another cover, or none any more.
+    fn curtain(&self, step: &Step) -> Option<Option<crate::panels::curtain::Says>> {
+        match step {
+            _ if !self.curtains => None,
+            Step::Go(stop) => {
+                let places = |steps: &[Step]| steps.iter().filter(|s| matches!(s, Step::Go(_))).count();
+                let (at, of) = (places(&self.steps[..self.next]), places(&self.steps));
+                Some(Some(["Next".into(), stop.name.replace(['-', '_'], " "), format!("{at} of {of}  \u{b7}  loading, not measured")]))
+            }
+            Step::Drive(Some(_)) | Step::LookOn | Step::At(_) | Step::Measure(..) | Step::Fly(..) | Step::Shot(_) => Some(None),
+            _ => None,
+        }
     }
 
     /// The scene is over, and nobody plays.
@@ -622,6 +768,12 @@ impl Scene {
             }
         }
         self.blasts.retain(|b| b.since.is_none_or(|since| now.saturating_sub(since) < b.ms));
+        for fight in &mut self.gunfire {
+            if let Some((from, to)) = fight.next(now) {
+                crate::trainer::bullet(from, to, fight.weapon);
+            }
+        }
+        self.gunfire.retain(|g| g.since.is_none_or(|since| now.saturating_sub(since) < g.ms));
         self.held.iter().for_each(|&(control, value, _)| world.press(control, value));
         self.held.retain(|&(_, _, until)| now < until);
     }
@@ -651,12 +803,19 @@ impl Scene {
             return None;
         }
         self.beside(world);
+        if let Some(([x, y, z, pitch, heading], speed)) = crate::trainer::drive::walk_eye() {
+            let fov = self.hold.camera().map_or(50.0, |c| c.fov);
+            self.hold.fly_camera(Pose { at: [x, y, z], pitch, heading, fov }, speed);
+        }
         self.come_back(frame, world);
         self.hold.set_theirs(theirs || self.returns);
         let held = self.hold.tick(world);
         let end = held.map_or_else(|why| Some(End::Lost(why)), |()| self.step(frame, world));
         if end.is_some() {
             self.hold.release(world);
+            if self.curtains {
+                crate::panels::curtain::set(None);
+            }
             let at = world.coords(world.player());
             tracing::info!("scene: the player ends at x={:.3} y={:.3} z={:.3}, {}", at[0], at[1], at[2], stamp(frame));
             self.doing = Doing::Done;
@@ -720,9 +879,13 @@ impl Scene {
                         return Some(End::Done);
                     };
                     self.next += 1;
+                    self.curtain(&step).into_iter().for_each(crate::panels::curtain::set);
                     let now = (self.ms)();
                     match step {
                         Step::Go(stop) => {
+                            // (The looking on ends here: a car made after it would be taken for one of the title's own and be hidden.)
+                            crate::trainer::drive::look_on(false);
+                            let _ = crate::trainer::drive::walk(None);
                             // (A `go` waits for the title's camera to come along.)
                             self.hold.set_camera(None);
                             self.place = Some(stop.clone());
@@ -769,7 +932,15 @@ impl Scene {
                                 return Some(End::Lost("population: the title's random generator is not where it should be".into()));
                             }
                             self.hold.set_density(Some(1.0));
-                            self.doing = Doing::Fill { since_ms: now, seed, asked: false };
+                            self.doing = Doing::Fill { since_ms: now, seed, asked: false, crowd: false };
+                        }
+                        Step::Population(Population::Crowd(seed, times)) => {
+                            world.clear_population();
+                            if !world.seed(seed) {
+                                return Some(End::Lost("population: the title's random generator is not where it should be".into()));
+                            }
+                            self.hold.set_crowd_only(times);
+                            self.doing = Doing::Fill { since_ms: now, seed, asked: false, crowd: true };
                         }
                         Step::Zone(name) => {
                             tracing::info!("scene: zone {name}, {}", stamp(frame));
@@ -780,6 +951,10 @@ impl Scene {
                             tracing::info!("scene: explosions of kind {} for {:.0} s, one every {} ms, {}", blasts.kind, blasts.ms as f64 / 1000.0, blasts.every, stamp(frame));
                             self.blasts.push(blasts);
                         }
+                        Step::Gunfire(fight) => {
+                            tracing::info!("scene: gunfire for {:.0} s, one shot every {} ms, {}", fight.ms as f64 / 1000.0, fight.every, stamp(frame));
+                            self.gunfire.push(fight);
+                        }
                         Step::Hold(control, value, ms) => {
                             tracing::info!("scene: {control} is held at {value} for {:.0} s, {}", ms as f64 / 1000.0, stamp(frame));
                             self.held.push((joaat(&control), value, now + ms));
@@ -789,6 +964,76 @@ impl Scene {
                                 tracing::info!("scene: trainer: {key} {on}, {}", stamp(frame));
                                 if crate::trainer::ACTIONS[i].toggle { crate::trainer::set_on(i, on) } else { crate::trainer::fire(i) }
                             }
+                        }
+                        Step::Car(key) => {
+                            tracing::info!("scene: car {key:#x} for the player, {}", stamp(frame));
+                            crate::trainer::drive::put_here();
+                            crate::trainer::spawn_vehicle(key);
+                        }
+                        Step::Beside(key) => {
+                            tracing::info!("scene: car {key:#x} beside the player, {}", stamp(frame));
+                            crate::trainer::drive::put_beside();
+                            crate::trainer::spawn_vehicle(key);
+                        }
+                        Step::Enter => {
+                            tracing::info!("scene: the player gets in, {}", stamp(frame));
+                            crate::trainer::drive::enter();
+                        }
+                        Step::Trip(places, kmh, style, out) => {
+                            tracing::info!("scene: trip {places} {kmh} km/h {style:#x}, {}", stamp(frame));
+                            if let Err(why) = crate::trainer::drive::go_trip(&places, kmh, style, &out) {
+                                return Some(End::Lost(why));
+                            }
+                        }
+                        Step::Arrive if crate::trainer::drive::busy() => {
+                            self.next -= 1;
+                            return None;
+                        }
+                        Step::Arrive => tracing::info!("scene: arrived, {}", stamp(frame)),
+                        Step::Drive(line) => {
+                            tracing::info!("scene: drive {line:?}, {}", stamp(frame));
+                            if let Err(why) = crate::trainer::drive::ask(line.as_ref().map(|(file, kmh, timed)| (file.as_str(), *kmh, *timed))) {
+                                return Some(End::Lost(why));
+                            }
+                        }
+                        // (A picture takes now longer, now shorter: what follows it is at the same place all the same.)
+                        Step::At(_) if crate::trainer::drive::has_no_car() => return Some(End::Lost("drive: the player is in no vehicle".into())),
+                        Step::At(ms) if crate::trainer::drive::under_way().is_none_or(|went| went.as_millis() < ms) && crate::trainer::drive::has_a_clock() => {
+                            self.next -= 1;
+                            return None;
+                        }
+                        Step::At(ms) => tracing::info!("scene: {:.1} s on the way{}, {}", ms as f64 / 1000.0, crate::trainer::replay::told().map_or(String::new(), |t| format!(", traffic: {t}")), stamp(frame)),
+                        Step::Traffic(file) => {
+                            tracing::info!("scene: traffic {file:?}, {}", stamp(frame));
+                            if let Err(why) = crate::trainer::replay::traffic(file.as_deref()) {
+                                return Some(End::Lost(why));
+                            }
+                        }
+                        Step::LookOn => {
+                            tracing::info!("scene: the traffic sets off, the player looks on, {}", stamp(frame));
+                            crate::trainer::drive::look_on(true);
+                        }
+                        Step::Walk(file) => {
+                            tracing::info!("scene: walk {file:?}, {}", stamp(frame));
+                            if let Err(why) = crate::trainer::drive::walk(file.as_deref()) {
+                                return Some(End::Lost(why));
+                            }
+                        }
+                        Step::Record(file) => {
+                            tracing::info!("scene: record {file}, {}", stamp(frame));
+                            if let Err(why) = crate::trainer::replay::record(&file) {
+                                return Some(End::Lost(why));
+                            }
+                        }
+                        Step::ClockRate(ms) => crate::trainer::replay::world(crate::trainer::replay::World::Rate(ms)),
+                        Step::Date(d, m, y) => crate::trainer::replay::world(crate::trainer::replay::World::Date(d, m, y)),
+                        Step::WeatherStays(on) => crate::trainer::replay::world(crate::trainer::replay::World::Weather(on)),
+                        Step::Seed(seed) => {
+                            if !world.seed(seed) {
+                                return Some(End::Lost("seed: the title's random generator is not where it should be".into()));
+                            }
+                            *SEED.lock().unwrap_or_else(|e| e.into_inner()) = Some(seed);
+                            tracing::info!("scene: random numbers from seed {seed}, {}", stamp(frame));
                         }
                         Step::Weapon(id) => {
                             tracing::info!("scene: weapon {id:#x} for the player, {}", stamp(frame));
@@ -811,6 +1056,7 @@ impl Scene {
                                 Ok(hash) => world.weather_is(hash),
                                 Err(_) => world.set_weather(joaat(&name)),
                             }
+                            crate::engine::weather::kept_anew();
                             tracing::info!("scene: weather {name}, {}", stamp(frame));
                         }
                         Step::Wait(ms) => self.doing = Doing::Wait { until_ms: now + ms },
@@ -891,18 +1137,19 @@ impl Scene {
                     let times = latest(&crate::render::frames::last_minute(), *ms as f32);
                     let long: f32 = times.iter().sum();
                     tracing::info!("scene: measure {name}: {} frames in {long:.0} ms, {:.1} a second, {}", times.len(), 1000.0 * times.len() as f32 / long.max(1.0), stamp(frame));
+                    tracing::info!("scene: score {name}: {}", numbers(&times));
                     if let Some(bench) = &mut self.bench {
                         bench.takes(name, times);
                     }
                     self.doing = Doing::Next;
                 }
-                Doing::Fill { since_ms, seed, asked } => {
+                Doing::Fill { since_ms, seed, asked, crowd } => {
                     let went = (self.ms)().saturating_sub(*since_ms);
                     if !*asked {
                         if went >= GONE_MS {
                             // (Once more: whoever went and came meanwhile drew from the same numbers.)
                             world.seed(*seed);
-                            world.fill_population();
+                            if *crowd { world.fill_crowd() } else { world.fill_population() }
                             *asked = true;
                         }
                         return None;
@@ -1017,6 +1264,18 @@ fn tick(frame: u32, ped_exists: bool, world: &dyn World) {
     }
 }
 
+/// What a scene's last `seed` said.
+static SEED: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
+
+/// Just before the title makes a vehicle for a scene, whose model took now longer, now shorter to load: from the seed of the last `seed` again, so that
+/// the vehicle's colour and parts are the same in every run. `more`: added to it, for the vehicles of the traffic to differ.
+pub(crate) fn seed_again(more: u64) {
+    let seed = *SEED.lock().unwrap_or_else(|e| e.into_inner());
+    if let (Some(seed), base @ 1..) = (seed, crate::scripthook::base()) {
+        world::seed_random(base, seed.wrapping_add(more));
+    }
+}
+
 /// The scene file, read (at most 1 MiB) and parsed.
 fn read(file: &Path) -> Result<Vec<Step>, String> {
     use std::io::Read;
@@ -1025,7 +1284,24 @@ fn read(file: &Path) -> Result<Vec<Step>, String> {
     if content.len() > 1_048_576 {
         return Err("the scene is over 1 MiB".into());
     }
-    parse(&content)
+    let mut steps = parse(&content)?;
+    beside_scene(&mut steps, file.parent().unwrap_or(Path::new("")));
+    Ok(steps)
+}
+
+/// The files a scene names are looked for beside it, so that a folder of scenes runs wherever it lies.
+fn beside_scene(steps: &mut [Step], folder: &Path) {
+    let whole = |name: &mut String| *name = folder.join(&*name).to_string_lossy().into_owned();
+    for step in steps {
+        match step {
+            Step::Drive(Some((line, ..))) | Step::Traffic(Some(line)) | Step::Walk(Some(line)) | Step::Record(line) => whole(line),
+            Step::Trip(places, _, _, out) => {
+                whole(places);
+                whole(out);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Where the shots go: `LARP_SCENE_SHOTS`; else the folder of the run's log
@@ -1095,6 +1371,7 @@ pub fn install(base: usize, info: &larp_pe::ImageInfo, fallback: &Path) {
     let mut scene = Scene::new(steps, &shots, Box::new(Screen), process_ms, tequila_input::untouched_for);
     scene.bench = bench;
     scene.resettles = !std::env::var("LARP_SCENE_RESETTLE").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"));
+    scene.curtains = larp_core::switch::word("LARP_SCENE_CURTAIN", &["1", "0"]) == Some("1");
     *SCENE.lock().unwrap_or_else(|e| e.into_inner()) = Some(scene);
 }
 
@@ -1540,12 +1817,52 @@ mod tests {
     }
 
     #[test]
+    fn a_curtain_lies_over_the_way_from_one_place_to_the_next() {
+        let text = "go city-walk 1 2 3 90\nready 5\nlookon\nat 1\nmeasure a 5\nshot a\ngo sunset 4 5 6 90\nready 5\ndrive car.txt 170\nmeasure b 5";
+        let mut scene = Scene::new(parse(text).unwrap(), Path::new("."), Box::new(Screen), || 0, || None);
+        let steps = scene.steps.clone();
+        let mut said = |curtains| {
+            scene.curtains = curtains;
+            let mut lies = None;
+            let mut said = String::new();
+            for (n, step) in steps.iter().enumerate() {
+                scene.next = n + 1;
+                if let Some(now) = scene.curtain(step) {
+                    lies = now;
+                }
+                said += lies.as_ref().map_or("- ".to_string(), |[_, place, count]| format!("{place} {} ", &count[..6])).as_str();
+            }
+            said
+        };
+        assert_eq!(said(true), "city walk 1 of 2 city walk 1 of 2 - - - - sunset 2 of 2 sunset 2 of 2 - - ");
+        assert_eq!(said(false), "- ".repeat(10), "nobody who did not ask for it sees one");
+    }
+
+    #[test]
+    fn a_gunfight_goes_back_and_forth_the_same_way_each_time() {
+        assert_eq!(parse("walk way.txt\nwalk off").unwrap(), [Step::Walk(Some("way.txt".into())), Step::Walk(None)]);
+        assert!(parse("walk").is_err() && parse("walk a b").is_err());
+        let steps = parse("gunfire 298d4e30 2 0.1 0 0 1 30 0 1").unwrap();
+        let [Step::Gunfire(fight)] = &steps[..] else { panic!("{steps:?}") };
+        let shots = || {
+            let mut fight = fight.clone();
+            (0..20).filter_map(|n| fight.next(n * 100)).collect::<Vec<_>>()
+        };
+        let all = shots();
+        assert_eq!((all.len(), &all), (20, &shots()));
+        assert!(all.iter().any(|(from, _)| from[0] == 0.0) && all.iter().any(|(from, _)| from[0] == 30.0));
+        assert!(parse("gunfire 298d4e30 2 0 0 0 1 30 0 1").is_err() && parse("gunfire 298d4e30 2 0.1 0 0 1").is_err());
+    }
+
+    #[test]
     fn a_crowd_begins_at_its_seed_twice_and_is_held_until_the_scene_ends() {
         let of = |p| Step::Population(p);
         assert_eq!(
             parse("population natural\npopulation off\npopulation fixed\npopulation fixed 7").unwrap(),
             [of(Population::Natural), of(Population::Off), of(Population::Fixed(1)), of(Population::Fixed(7))]
         );
+        assert_eq!(parse("population crowd 7\npopulation crowd 7 2.5").unwrap(), [of(Population::Crowd(7, 1.0)), of(Population::Crowd(7, 2.5))]);
+        assert!(parse("population crowd 7 many").is_err() && parse("population crowd 7 11").is_err());
         assert!(parse("population").is_err() && parse("population fixed many").is_err() && parse("population some").is_err());
         let (end, did, _) = run("population fixed 7\nwait 1", 1, false);
         assert_eq!(end, End::Done);
@@ -1570,6 +1887,24 @@ mod tests {
         };
         let (at_once, later, never) = (ticks(0).unwrap(), ticks(50).unwrap(), ticks(u32::MAX).unwrap());
         assert!(later == at_once + 50 && never > later && never <= at_once + 600, "{at_once} {later} {never}");
+    }
+
+    #[test]
+    fn the_files_of_a_scene_are_beside_it() {
+        let mut steps = parse("drive line.txt 170 timed\ndrive off\nat 6\nseed 7\ntrip places.txt 90 786603 way.txt").unwrap();
+        beside_scene(&mut steps, Path::new("scenes"));
+        let there = |name: &str| Path::new("scenes").join(name).to_string_lossy().into_owned();
+        assert_eq!(
+            steps,
+            [
+                Step::Drive(Some((there("line.txt"), 170.0, true))),
+                Step::Drive(None),
+                Step::At(6000),
+                Step::Seed(7),
+                Step::Trip(there("places.txt"), 90.0, 786_603, there("way.txt")),
+            ]
+        );
+        assert!(parse("drive line.txt").is_err() && parse("drive line.txt 170 late").is_err());
     }
 
     #[test]

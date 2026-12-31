@@ -60,6 +60,8 @@ pub(super) struct Hold {
     left: Option<[f32; 3]>,
     /// So many times the title's own crowd and traffic, in every frame.
     density: Option<f32>,
+    /// No traffic of the title's, whatever the density.
+    no_traffic: bool,
     /// How far the player has come from there, once that was said.
     strayed: bool,
     /// The player has the controls.
@@ -107,6 +109,13 @@ impl Hold {
     /// None: as many as the title wants.
     pub(super) fn set_density(&mut self, times: Option<f32>) {
         self.density = times;
+        self.no_traffic = false;
+    }
+
+    /// So many times the crowd the title wants, and no traffic of its own.
+    pub(super) fn set_crowd_only(&mut self, times: f32) {
+        self.density = Some(times);
+        self.no_traffic = true;
     }
 
     pub(super) fn follows(&self) -> bool {
@@ -232,6 +241,9 @@ impl Hold {
         }
         if let Some(density) = self.density.filter(|_| !self.empty && !self.theirs) {
             world.density(density);
+            if self.no_traffic {
+                world.no_traffic();
+            }
         }
         if self.empty {
             world.no_population();

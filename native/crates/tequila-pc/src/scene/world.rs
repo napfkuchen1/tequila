@@ -99,6 +99,10 @@ pub(super) trait World {
     }
     /// Pedestrians and vehicles as many as the place wants, at once; and whether that is done.
     fn fill_population(&self) {}
+    /// The pedestrians only.
+    fn fill_crowd(&self) {}
+    /// No new vehicles on the roads this frame; the parked ones stay.
+    fn no_traffic(&self) {}
     fn population_filled(&self) -> bool {
         true
     }
@@ -127,6 +131,20 @@ fn states(seed: u64) -> [u64; 3] {
         v ^= v >> 29;
         v | u64::from(v as u32 == 0) | u64::from(v >> 32 == 0) << 32
     })
+}
+
+/// The title's random generators go on from this seed; false: they are not where they should be in the image at `base`.
+pub(super) fn seed_random(base: usize, seed: u64) -> bool {
+    // SAFETY: inside the image of the one build these places are for (`natives.rs` compares its hash).
+    let there = unsafe { std::slice::from_raw_parts((base + RANDOM.0) as *const u8, RANDOM.1.len()) };
+    if there != RANDOM.1 {
+        return false;
+    }
+    for (state, value) in RANDOM_STATES.iter().zip(states(seed)) {
+        // SAFETY: eight bytes of the title's data, on eight bytes, that its own threads write at any time as well.
+        unsafe { ((base + state) as *mut u64).write_volatile(value) };
+    }
+    true
 }
 
 /// How far the picture's camera is from the player, in metres.
@@ -273,20 +291,19 @@ impl World for Natives<'_> {
         self.call(Native::ClearAmbientRoadPopulation, &mut cells(&[]), 0, 0);
     }
     fn seed(&self, seed: u64) -> bool {
-        // SAFETY: inside the image of the one build these places are for (`natives.rs` compares its hash).
-        let there = unsafe { std::slice::from_raw_parts((self.base() + RANDOM.0) as *const u8, RANDOM.1.len()) };
-        if there != RANDOM.1 {
-            return false;
-        }
-        for (state, value) in RANDOM_STATES.iter().zip(states(seed)) {
-            // SAFETY: eight bytes of the title's data, on eight bytes, that its own threads write at any time as well.
-            unsafe { ((self.base() + state) as *mut u64).write_volatile(value) };
-        }
-        true
+        seed_random(self.base(), seed)
     }
     fn fill_population(&self) {
         self.call(Native::FillPedPopulation, &mut cells(&[]), 0, 0);
         self.call(Native::FillVehiclePopulation, &mut cells(&[]), 0, 0);
+    }
+    fn fill_crowd(&self) {
+        self.call(Native::FillPedPopulation, &mut cells(&[]), 0, 0);
+    }
+    fn no_traffic(&self) {
+        for native in [Native::SetVehicleDensityThisFrame, Native::SetRandomVehicleDensityThisFrame] {
+            self.call(native, &mut cells(&[u64::from(0f32.to_bits())]), 1, 0);
+        }
     }
     fn population_filled(&self) -> bool {
         self.call(Native::IsPedPopulationFilled, &mut cells(&[]), 0, 1).0[0] & 0xFF != 0
