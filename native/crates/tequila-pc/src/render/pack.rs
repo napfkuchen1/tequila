@@ -27,7 +27,7 @@ use std::fs::File;
 use std::ops::Deref;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Memory::{
@@ -270,7 +270,7 @@ const BUILTIN_NATIVE: &[BuiltinNative] = &[
     BuiltinNative { hash: 0x9b75_e0fb_dd13_c3aa, stage: Stage::Quad, expected_binds: "53c680083aabbd19", nvidia_only: false, dxil: include_bytes!("../../shaders/native_overrides/9b75e0fbdd13c3aa.quad-mask-pixel.dxil") },
     BuiltinNative { hash: 0xf22a_76fc_b967_ee59, stage: Stage::Compute, expected_binds: "85660be026024c58", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/f22a76fcb967ee59.compute.dxil") },
     BuiltinNative { hash: 0xa53a_7977_fe76_2268, stage: Stage::Compute, expected_binds: "450b4f6d387f2093", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/a53a7977fe762268.compute.dxil") },
-    BuiltinNative { hash: 0x39f0_e9ae_b156_a61c, stage: Stage::Compute, expected_binds: "358419ff40c52b2e", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/39f0e9aeb156a61c.compute.dxil") },
+    BuiltinNative { hash: 0x39f0_e9ae_b156_a61c, stage: Stage::Compute, expected_binds: "5668cc843562046a", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/39f0e9aeb156a61c.compute.dxil") },
     BuiltinNative { hash: 0x3e69_92c0_64c7_2c10, stage: Stage::Mesh, expected_binds: "57c21e5923ad785c", nvidia_only: false, dxil: include_bytes!("../../shaders/native_overrides/3e6992c064c72c10.mesh.dxil") },
     BuiltinNative { hash: 0x15c3_4c90_6ac8_b908, stage: Stage::Pixel, expected_binds: "2d59a54e2c6fd7f7", nvidia_only: false, dxil: include_bytes!("../../shaders/native_overrides/15c34c906ac8b908.pixel.dxil") },
     BuiltinNative { hash: 0x15c3_4c90_6ac8_b908, stage: Stage::Quad, expected_binds: "c4a714c739ed6113", nvidia_only: false, dxil: include_bytes!("../../shaders/native_overrides/15c34c906ac8b908.quad-mask-pixel.dxil") },
@@ -472,6 +472,17 @@ fn opt_out(setting: Option<&str>) -> bool {
     setting.is_some_and(|s| matches!(s.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
 }
 
+/// Says once for each program that an embedded one stays out because the pack binds that program otherwise. The picture is right without it, only slower,
+/// so nothing else would show that a change of the pack's converter has left it behind.
+fn refused(hash: u64, stage: Stage, expected: &str, found: &str) {
+    static SAID: Mutex<Vec<(u64, Stage)>> = Mutex::new(Vec::new());
+    let mut said = SAID.lock().unwrap_or_else(PoisonError::into_inner);
+    if !said.contains(&(hash, stage)) {
+        said.push((hash, stage));
+        tracing::warn!("PC renderer: the embedded {} program {hash:016x} is made for bindings {expected}, the pack has {found}: the pack's own runs", name(stage));
+    }
+}
+
 impl Builtins {
     fn new(shaders: &'static [BuiltinNative], setting: Option<&str>, nvidia: bool) -> Self {
         let off = opt_out(setting);
@@ -502,6 +513,7 @@ impl Builtins {
         }
         let digest = blake3::hash(bindings_bytes).to_hex();
         if shader.expected_binds != &digest[..16] {
+            refused(hash, stage, shader.expected_binds, &digest[..16]);
             return None;
         }
         // Retain form 0 as the pipeline alternate if the driver refuses wave operations.
@@ -1475,7 +1487,7 @@ pub(crate) mod tests {
         let mut pack = Pack::open(&real())?;
         for (setting, nvidia, enabled) in [(None, true, true), (Some("0"), true, false), (None, false, false)] {
             pack.builtins = Builtins::new(BUILTIN_NATIVE, setting, nvidia);
-            for hash in [0x2918_22a2_79c0_7067, 0x51e1_9585_b475_3814, 0xfd46_5200_3220_8bed] {
+            for hash in [0x2918_22a2_79c0_7067, 0x51e1_9585_b475_3814] {
                 let found = pack.program(hash, Stage::Compute)?;
                 let entry = pack.entry((hash, Stage::Compute, USUAL)).ok_or("missing compute pass")?;
                 assert!(Arc::ptr_eq(&found.bindings, &pack.bindings(entry)?));
@@ -1485,6 +1497,26 @@ pub(crate) mod tests {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// A program the pack marks for the LUT grade keeps the pack's code ([`Pack::usual_code`]); every other embedded one has to fit.
+    #[test]
+    #[ignore = "needs the pack of the game's programs"]
+    fn every_embedded_program_fits_the_pack() -> Result<(), String> {
+        let pack = Pack::open(&real())?;
+        let mut wrong = Vec::new();
+        for s in BUILTIN_NATIVE {
+            let Some(entry) = pack.entry((s.hash, s.stage, USUAL)) else {
+                wrong.push(format!("{:016x} {}: not in the pack", s.hash, name(s.stage)));
+                continue;
+            };
+            let digest = blake3::hash(pack.binding_bytes(entry)).to_hex();
+            if s.expected_binds != &digest[..16] && !pack.bindings(entry)?.reno4 {
+                wrong.push(format!("{:016x} {}: made for {}, the pack has {}", s.hash, name(s.stage), s.expected_binds, &digest[..16]));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
         Ok(())
     }
 
