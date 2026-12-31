@@ -9,7 +9,7 @@ What has no build yet is built cleanly; versions from before the scenes get them
 --build-only                    build, do not measure; one version is enough then
 --reviewed SHA                  the code of a PR has been read. A PR is never built without it: it is foreign code that runs on this PC.
 Examples: python versions.py HEAD --build-only
-          python versions.py v1.0.0 HEAD --plan
+          python versions.py v1.1.0 HEAD --plan
           python versions.py pr:450 --reviewed 1a2b3c4d5 --times 4"""
 import argparse, os, re, subprocess, sys
 from pathlib import Path
