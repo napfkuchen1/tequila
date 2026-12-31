@@ -147,7 +147,7 @@ mod visible;
 mod watchdog_table;
 mod water_order;
 mod water_step;
-mod weather;
+pub(crate) mod weather;
 mod weathers;
 mod wheelguard;
 mod wide_clear;
