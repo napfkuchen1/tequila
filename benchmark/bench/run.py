@@ -97,6 +97,12 @@ def summary(name, build, scene, text, generated, overlay):
     say('', f'Pictures: {tools.short(play / "shots")}', f'Saved to: {tools.short(log)}')
 
 
+def standard():
+    """What every run is played with, unless it says otherwise. DLSS needs a card of NVIDIA."""
+    ini = ('upscaler=dlss', 'upscaler_mode=balanced', 'reflex=boost', 'frame_generation=2x', 'frame_generator=dlss') if tools.nvidia_smi() else ('upscaler=fsr', 'upscaler_mode=balanced', 'frame_generation=off')
+    return ['--set', 'LARP_DLSS_PRESET=5', *(x for kv in ini for x in ('--ini', kv))]
+
+
 def main():
     global log
     a = sys.argv[1:]
@@ -108,9 +114,8 @@ def main():
     if not (tools.DATA/build/'tequila.exe').exists(): sys.exit(f'There is no build {build}. Available: ' + ', '.join(tools.builds()))
     steps = file.read_text(encoding='utf-8'); at = [float(x) for x in re.findall(r'^at ([\d.]+)', steps, re.M)]
     name = a.pop(0) if a and not a[0].startswith('-') else time.strftime(scene + '-%Y%m%d-%H%M')
-    base = ['--minutes', '30', '--overlay', overlay, '--set', 'LARP_DLSS_PRESET=5', '--set', f'LARP_CACHE_DIR={tools.DATA / ("cache-" + build)}']  # every build keeps its own shaders
-    # DLSS needs a card of NVIDIA
-    for kv in ('upscaler=dlss', 'upscaler_mode=balanced', 'reflex=boost', 'frame_generation=2x', 'frame_generator=dlss') if tools.nvidia_smi() else ('upscaler=fsr', 'upscaler_mode=balanced', 'frame_generation=off'): base += ['--ini', kv]
+    base = ['--minutes', '30', '--overlay', overlay, '--set', f'LARP_CACHE_DIR={tools.DATA / ("cache-" + build)}']  # every build keeps its own shaders
+    base += standard()
     RESULTS.mkdir(parents=True, exist_ok=True)
     tools.game(); tools.tequila()  # what is missing is asked for here, play.py cannot
     print(f'Running {scene} on {build}: about {MINUTES.get(scene) or round((max(at, default=0) + 150) / 60)} minutes. Please do not touch the PC until the result appears.', flush=True)

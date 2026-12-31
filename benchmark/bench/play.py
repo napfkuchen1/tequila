@@ -4,7 +4,7 @@ import argparse, ctypes, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 sys.argv, args = sys.argv[:1], sys.argv[1:]; sys.path.insert(0, str(Path(__file__).resolve().parent))
 p = argparse.ArgumentParser(); p.add_argument('run'); p.add_argument('build'); p.add_argument('scene')
-p.add_argument('--ini', action='append', default=[]); p.add_argument('--set', action='append', default=[]); p.add_argument('--record', type=float, default=0); p.add_argument('--minutes', type=float, default=15); p.add_argument('--record-at', default=''); p.add_argument('--no-save', action='store_true'); p.add_argument('--saves', default='saves')
+p.add_argument('--ini', action='append', default=[]); p.add_argument('--set', action='append', default=[]); p.add_argument('--record', type=float, default=0); p.add_argument('--minutes', type=float, default=15); p.add_argument('--record-at', default=''); p.add_argument('--burst', type=int, default=0, help='so many frames in a row, whole, into the folder burst, from 1 s after a flight of the scene begins (motion.py)'); p.add_argument('--no-save', action='store_true'); p.add_argument('--saves', default='saves')
 p.add_argument('--dumps', action='store_true', help='keep the lists and buffers the game writes beside every picture, 100 MB a part'); p.add_argument('--overlay', choices=('off', 'small', 'full'), default='small', help='the display of fps, frame time and load over the picture'); p.add_argument('--resolution', default='2560x1440')
 a = p.parse_args(args)
 import tools
@@ -43,6 +43,7 @@ e |= dict(LARP_DATA_DIR=str(out/'data'), LARP_CACHE_DIR=str(S/'cache'), LARP_MOD
     LARP_RESOLUTION=a.resolution, LARP_SUBRENDER_WORKERS='auto', LARP_LAZY_PIPELINES='0', LARP_PERF_OVERLAY={'off': '0', 'small': 'mini', 'full': '1'}[a.overlay], LARP_WEATHER_FIX='1', LARP_DS_SPEAKER='0',
     LARP_STREAMLINE_DIR=str(teq/'streamline'), LARP_MFG_UNLOCKER=str(teq/'mfg'/'MFGUnlocker.dll'), LARP_SHADER_REPLACE=str(shaders),
     LARP_SKIP_START='1', LARP_SCENE=str(Path(a.scene).resolve()), LARP_SCENE_SHOTS=str(shots), LARP_SCENE_END='quit', LARP_SCENE_CURTAIN='1', LARP_INPUT_SCRIPT=str(pad), LARP_NO_PADS='1')
+if a.burst: e |= dict(LARP_CAPTURE=str(out/'burst'), LARP_CAPTURE_FULLRES='1', LARP_CAPTURE_FRAMES=str(a.burst))
 e |= dict(kv.split('=', 1) for kv in a.set)
 from importlib import util
 u = ctypes.windll.user32; from ctypes import wintypes as w
@@ -92,7 +93,7 @@ def record(name):
     # every picture the screen gets, generated ones too, with its time
     global rec; rec = subprocess.Popen([FF, '-hide_banner', '-y', '-f', 'lavfi', '-i', f'gfxcapture=monitor_idx={main_monitor()}:capture_cursor=0:capture_border=0:max_framerate=240', '-t', str(a.record), '-fps_mode', 'passthrough', 
         '-c:v', 'hevc_nvenc', '-preset', 'p2', '-rc', 'constqp', '-qp', '14', str(out/f'{name}.mkv')], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(out/'ffmpeg.log', 'a'))
-rec = None; armed = False
+rec = None; armed = False; burst_at = 0
 t0 = time.time(); exe = S/a.build/'tequila.exe'
 cmd = [str(exe), 'run', '--execute', '--console', 'series-s', str(game)]
 rtss = 'rtss.exe' in subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True, errors='replace').stdout.lower()
@@ -104,7 +105,8 @@ hw_stop = hw.start(out/'hw.csv', game_pid)
 import ab; ab_stop = ab.start(out/'ab.csv')
 log = title/'logs'/'tequila-native.log'; done = 0; seen_front = 0; lost = 0; last_ev = t0; why = 'ended by itself'; measuring = False; up = None; last_look = 0; dark = 0; looks = []
 while proc.poll() is None:
-    time.sleep(.2); now = time.time()
+    time.sleep(.02 if a.burst else .2); now = time.time()
+    if burst_at and now >= burst_at: (out/'burst'/'now').touch(); burst_at = 0
     f = front(seen_front < 40)
     if f: seen_front += .2
     elif f is False: lost += .2
@@ -125,6 +127,9 @@ while proc.poll() is None:
         if 'scene:' in l or 'input script' in l: print(f'{now - t0:6.0f}s', l.split('INFO ')[-1][:200], flush=True)
         if 'scene: not run: ' in l: subprocess.run(['taskkill', '/t', '/f', '/pid', str(proc.pid)], capture_output=True)  # it would stand there for ever
         if 'scene: measure ' in l: measuring = True
+        if a.burst and 'scene: a flight begins' in l:
+            burst_at = now + 1
+            if a.record and (z := re.search(r'a flight begins at (\S+?),', l)): record(z[1])
         # (from the moment the part's traffic sets off, not when its measuring is over)
         if a.record_at and f'scene: go {a.record_at}: there' in l: armed = True
         if a.record and armed and re.search(r'the player looks on|scene: drive Some|scene: zone ', l): record(a.record_at); armed = False; a.record_at = ''

@@ -136,6 +136,16 @@ Versions, commits, branches and pull requests. What has no build yet is built fi
 
 `--plan` only shows what would happen. A pull request alone is measured against exactly the commit it branches off.
 
+The picture in motion, a bit more than a minute a variant:
+
+    python motion.py dlss "balanced:" "quality: --ini upscaler_mode=quality"
+
+Upscalers lose most of their quality while the picture moves, which a screenshot of a standing camera does not show. Here the camera drives, turns and goes sideways past palms and trees, and stops from one frame to the next in a frozen world. The first standing frame still consists of what was seen in motion; the same view one second later shows what it should have been. The table says how much was lost and how fast it comes back, the pictures `run\motion-<name>-<stop>.jpg` show the frames of all variants side by side, enlarged where they lose most. Two runs of the same variant differ by up to 15 % in what was lost and 5 % in the detail in motion; smaller differences say nothing.
+
+Frames added by frame generation are not in that. To see them, record the monitor (needs ffmpeg, in the PATH or as `ffmpeg = PATH` in `benchmark.ini`); `LARP_FG_ONLY_GENERATED=1` shows nothing but the generated ones:
+
+    python motion.py fg --screen "off: --ini frame_generation=off" "generated: --set LARP_FG_ONLY_GENERATED=1"
+
 Rules for a fair comparison:
 
 - At least two runs of each variant, in turn. For differences below 2 %, use `--times 4`.
