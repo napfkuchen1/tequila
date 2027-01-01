@@ -899,6 +899,15 @@ fn exposure_fits(made_auto: bool, rays: bool, wanted_auto: bool) -> bool {
     rays || made_auto || !wanted_auto
 }
 
+/// What the exposure Super Resolution finds itself is multiplied with. What it finds is too bright for this game: thin leaves before the sky melt
+/// together in motion, and of the lamps on a thin rope at night some flare up and others all but go out. The engine's own exposure is taken as it is.
+fn exposure_scale(auto_exposure: bool, asked: Option<&str>) -> f32 {
+    if !auto_exposure {
+        return 1.0;
+    }
+    asked.and_then(|v| v.trim().parse().ok()).filter(|v: &f32| v.is_finite() && *v > 0.0).unwrap_or(0.25)
+}
+
 fn feature_with(ngx: &Ngx, list: *mut c_void, request: Request, rays: bool, asked: Option<u32>, model: u32, models: [u32; 6]) -> Result<Feature, String> {
     let Request { flags, render, output, quality, auto_exposure } = request;
     let auto_exposure = auto_exposure && !rays;
@@ -1300,6 +1309,8 @@ fn tell(ngx: &Ngx, list: &ID3D12GraphicsCommandList7, f: &Feature, told: &Told) 
     map.resource(c"ExposureTexture", or_none(told.exposure.filter(|_| !f.auto_exposure)));
     map.resource(c"DLSS.Input.Bias.Current.Color.Mask", or_none(told.mask));
     let numbers = told.numbers;
+    static SCALE: OnceLock<Option<String>> = OnceLock::new();
+    let asked = SCALE.get_or_init(|| std::env::var("LARP_DLSS_EXPOSURE_SCALE").ok());
     for (name, value) in [
         (c"Jitter.Offset.X", numbers.jitter[0]),
         (c"Jitter.Offset.Y", numbers.jitter[1]),
@@ -1307,7 +1318,7 @@ fn tell(ngx: &Ngx, list: &ID3D12GraphicsCommandList7, f: &Feature, told: &Told) 
         (c"MV.Scale.Y", numbers.vectors_scale[1]),
         (c"Sharpness", 0.0),
         (c"DLSS.Pre.Exposure", numbers.before_exposure),
-        (c"DLSS.Exposure.Scale", 1.0),
+        (c"DLSS.Exposure.Scale", exposure_scale(f.auto_exposure, asked.as_deref())),
         (c"FrameTimeDeltaInMsec", numbers.milliseconds),
     ] {
         map.f32(name, value);
@@ -2337,6 +2348,15 @@ mod tests {
         // Super Resolution made without it is made anew for a picture that needs it; Ray Reconstruction is not, or it would be at every picture.
         assert!(!exposure_fits(false, false, true) && exposure_fits(true, false, true) && exposure_fits(false, false, false));
         assert!(exposure_fits(false, true, true) && exposure_fits(false, true, false));
+    }
+
+    #[test]
+    fn only_an_exposure_that_dlss_finds_itself_is_scaled() {
+        assert_eq!([exposure_scale(true, None), exposure_scale(false, None)], [0.25, 1.0]);
+        assert_eq!([exposure_scale(true, Some(" 1 ")), exposure_scale(true, Some("0.5")), exposure_scale(false, Some("0.5"))], [1.0, 0.5, 1.0]);
+        for wrong in ["", "0", "-1", "nan", "inf", "much"] {
+            assert_eq!(exposure_scale(true, Some(wrong)), 0.25, "{wrong}");
+        }
     }
 
     #[test]
