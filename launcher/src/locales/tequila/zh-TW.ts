@@ -1560,6 +1560,7 @@ export default {
   "Server default": "伺服器預設",
   "Set DualSense Speaker to All on first.": "請先將 DualSense 揚聲器設為全部開啟。",
   "Set by the CPU Profile. Choose Custom to change it.": "由 CPU 設定檔設定。選擇 Custom 以變更。",
+  "Set by the preset above.": "由上方的預設集決定。",
   "Set up": "設定",
   "Settings exported to {0}": "設定已匯出到 {0}",
   "Settings kept": "已保留設定",

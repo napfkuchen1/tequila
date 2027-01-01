@@ -1560,6 +1560,7 @@ export default {
   "Server default": "Sunucu varsayılanı",
   "Set DualSense Speaker to All on first.": "Önce DualSense hoparlörü ayarını Tümü açık yapın.",
   "Set by the CPU Profile. Choose Custom to change it.": "CPU Profili tarafından ayarlanır. Değiştirmek için Custom seç.",
+  "Set by the preset above.": "Yukarıdaki ön ayar tarafından belirlenir.",
   "Set up": "Kur",
   "Settings exported to {0}": "Ayarlar {0} konumuna aktarıldı",
   "Settings kept": "Ayarlar korundu",

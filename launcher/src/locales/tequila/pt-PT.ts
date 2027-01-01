@@ -1560,6 +1560,7 @@ export default {
   "Server default": "Predefinição do servidor",
   "Set DualSense Speaker to All on first.": "Defina primeiro Altifalante do DualSense como Tudo ligado.",
   "Set by the CPU Profile. Choose Custom to change it.": "Definido pelo perfil de CPU. Escolha Personalizado para o alterar.",
+  "Set by the preset above.": "Definido pelo preset acima.",
   "Set up": "Configurar",
   "Settings exported to {0}": "Definições exportadas para {0}",
   "Settings kept": "Definições mantidas",

@@ -1560,6 +1560,7 @@ export default {
   "Server default": "서버 기본값",
   "Set DualSense Speaker to All on first.": "먼저 DualSense 스피커를 모두 켜기로 설정하세요.",
   "Set by the CPU Profile. Choose Custom to change it.": "CPU 프로필에서 설정됩니다. 바꾸려면 Custom을 선택하세요.",
+  "Set by the preset above.": "위의 프리셋으로 설정됩니다.",
   "Set up": "설정",
   "Settings exported to {0}": "설정을 {0}(으)로 내보냈습니다",
   "Settings kept": "설정 유지됨",

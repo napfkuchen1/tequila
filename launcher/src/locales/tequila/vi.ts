@@ -1562,6 +1562,7 @@ export default {
   "Server default": "Mặc định của máy chủ",
   "Set DualSense Speaker to All on first.": "Hãy đặt Loa DualSense ở mức Bật hết trước.",
   "Set by the CPU Profile. Choose Custom to change it.": "Do Hồ sơ CPU thiết lập. Chọn Tùy chỉnh để thay đổi.",
+  "Set by the preset above.": "Được đặt bởi preset ở trên.",
   "Set up": "Thiết lập",
   "Set up <b>TEQUILA</b>": "Thiết lập <b>TEQUILA</b>",
   "Settings exported to {0}": "Đã xuất cài đặt ra {0}",

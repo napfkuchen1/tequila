@@ -1814,6 +1814,7 @@ export default {
   "Server default": "Padrão do servidor",
   "Set DualSense Speaker to All on first.": "Defina Alto-falante do DualSense como Tudo ligado primeiro.",
   "Set by the CPU Profile. Choose Custom to change it.": "Definido pelo perfil de CPU. Escolha Personalizado para mudar.",
+  "Set by the preset above.": "Definido pelo preset acima.",
   "Set up": "Configurar",
   "Set up <b>TEQUILA</b>": "Configurar o <b>TEQUILA</b>",
   "Settings exported to {0}": "Configurações exportadas para {0}",

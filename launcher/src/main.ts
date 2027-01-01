@@ -584,6 +584,10 @@ function getFieldDimState(key: string): DimState {
   // (First: with the native engine nothing else brings such a row to life.)
   if (config.launch.engine === 'native' && nativeNotes[key]) return { disabled: true, offHint: nativeNotes[key] }
   if (config.launch.engine !== 'native' && nativeOnlyFields.includes(key)) return { disabled: true, offHint: 'Only with the native engine.' }
+  // (What Play sends along goes before settings.ini.)
+  if ((key === 'dlss_preset' && config.launch.dlssPreset !== 'default') || (key === 'rr_preset' && config.launch.rrPreset !== 'default')) {
+    return { disabled: true, offHint: 'Set by the preset above.' }
+  }
   if (key === 'dsPhoneCalls' && config.launch.dsSpeaker !== 'all') {
     return { disabled: true, offHint: 'Set DualSense Speaker to All on first.' }
   }

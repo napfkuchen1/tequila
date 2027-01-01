@@ -1560,6 +1560,7 @@ export default {
   "Server default": "По умолчанию с сервера",
   "Set DualSense Speaker to All on first.": "Сначала установите Динамик DualSense в положение «Всё включено».",
   "Set by the CPU Profile. Choose Custom to change it.": "Задаётся профилем CPU. Выберите Custom, чтобы изменить.",
+  "Set by the preset above.": "Задаётся пресетом выше.",
   "Set up": "Настроить",
   "Settings exported to {0}": "Настройки экспортированы в {0}",
   "Settings kept": "Настройки сохранены",

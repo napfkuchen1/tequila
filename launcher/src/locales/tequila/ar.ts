@@ -1560,6 +1560,7 @@ export default {
   "Server default": "افتراضي الخادم",
   "Set DualSense Speaker to All on first.": "اضبط مكبر صوت DualSense على «تشغيل الكل» أولًا.",
   "Set by the CPU Profile. Choose Custom to change it.": "محدد بواسطة ملف تعريف المعالج. اختر Custom لتغييره.",
+  "Set by the preset above.": "يحدده الإعداد المسبق أعلاه.",
   "Set up": "إعداد",
   "Settings exported to {0}": "تم تصدير الإعدادات إلى {0}",
   "Settings kept": "تم الاحتفاظ بالإعدادات",
