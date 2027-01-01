@@ -2,6 +2,8 @@
 Compares the picture while it MOVES, in a bit more than a minute a variant. OPTIONS are those of run.py (--build, --ini, --set).
 Example: python motion.py dlss "balanced: --build B" "quality: --build B --ini upscaler_mode=quality"
          python motion.py NAME --again     only evaluate the pictures again
+         python motion.py NAME --windy "A: ..." "B: ..."     in a strong wind, the world goes on
+         python motion.py NAME --night "A: ..." "B: ..."     ropes of light and neon signs at night
          python motion.py fg --screen "off: --ini frame_generation=off" "generated: --set LARP_FG_ONLY_GENERATED=1"
 
 The camera of scenes/motion flies past palms and trees, and stops from one frame to the next while the world is frozen. The first frame after the
@@ -10,8 +12,10 @@ same pixel positions, and needs no recording of the screen.
   LOST AT STOP    how far the first standing frame is from the settled one, in the detailed parts of the picture (0 = nothing is lost in motion)
   AFTER n         the same n frames later: how fast the picture recovers
   DETAIL IN MOTION, AT REST   how many edges the first standing and the settled frame have, the first variant = 100 %
+  FLICKER         how much the settled picture still changes from one frame to the next
 Two runs of the same variant differ by up to 5 % in the detail in motion, by less than 1 % in that at rest, and by 15 % in what is lost.
 A number is a hint, the pictures decide (shimmer has edges too): run/motion-NAME-STOP.jpg has the frames side by side, enlarged where the variants lose most.
+With --windy trees sway on after the stop: LOST and AFTER then hold the swaying too, and only the pictures count.
 Only frames the game renders itself are in it. With --screen the main monitor is recorded instead (needs ffmpeg), so that frames of frame generation
 are seen as well; LARP_FG_ONLY_GENERATED=1 shows nothing but those. What counts then are the three frames before the stop: DETAIL IN MOTION is
 theirs. Fps of these runs count for nothing."""
@@ -19,7 +23,7 @@ import re, shlex, subprocess, sys
 from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 import run, tools
-HERE = Path(__file__).resolve().parent; SCENE = HERE/'scenes'/'motion'/'scene.txt'; BURST = 48; TILE = 40;  CROP = (300, 200); ZOOM = 2
+HERE = Path(__file__).resolve().parent; SCENE = HERE/'scenes'/'motion'/'scene.txt'; BURST = 48; TILE = 40; CROP = (300, 200); ZOOM = 2; STILL = .03  # so much of the largest step between two frames is still no movement
 
 
 def play(name, options, screen):
@@ -66,7 +70,7 @@ def far(a, b): return ImageStat.Stat(ImageChops.difference(a, b)).mean[0]
 def stopped(small, whose):
     """The first frame in which the camera stands, after the last step of the size of a movement, and the last one before it moves on."""
     d = [0] + [far(a, b) for a, b in zip(small, small[1:])]
-    moves = [i for i, v in enumerate(d) if v > .03 * max(d)] + [len(d)]
+    moves = [i for i, v in enumerate(d) if v > STILL * max(d)] + [len(d)]
     k, end = next(((i, j - 1) for i, j in zip(moves, moves[1:]) if j - i > 12), (0, 0))
     if not k: sys.exit(f'{whose}: the stop is not in it ({", ".join(f"{x:.1f}" for x in d)})')
     return k, end
@@ -80,7 +84,8 @@ def look(files, screen):
     mask = detail.point(lambda v: 255 if v >= limit else 0)  # the two fifths with the most detail
     fine = shape(last); lost = lambda i: tiles(ImageChops.difference(shape(grey(files[i])), fine)); mean = lambda im: ImageStat.Stat(im, mask).mean[0]
     count = lambda i: mean(tiles(edges(grey(files[i])).resize(last.size)))
-    return dict(files=files, k=k, lost={n: mean(lost(k + n)) for n in (0, 1, 2, 4, 8)}, moving=sum(count(k - i) for i in (1, 2, 3)) / 3 if screen else count(k), detail=mean(detail), map=lost(k))
+    flicker = 0 if screen else sum(mean(tiles(ImageChops.difference(grey(files[-i]), grey(files[-i - 1])))) for i in range(1, 7)) / 6  # from frame to frame, long after the stop
+    return dict(files=files, k=k, lost={n: mean(lost(k + n)) for n in (0, 1, 2, 4, 8)}, moving=sum(count(k - i) for i in (1, 2, 3)) / 3 if screen else count(k), detail=mean(detail), flicker=flicker, map=lost(k))
 
 
 def sheet(stop, seen, out, screen):
@@ -105,7 +110,10 @@ def sheet(stop, seen, out, screen):
 
 
 def main():
+    global SCENE, STILL
     a = sys.argv[1:]
+    for other, still in (('windy', .4), ('night', .15)):  # what sways is no movement of the camera, and in the dark noise counts for more
+        if '--' + other in a: a.remove('--' + other); SCENE = SCENE.with_name(other + '.txt'); STILL = still
     if len(a) < 2 or a[0].startswith('-'): sys.exit(__doc__)
     name, again, screen = a[0], '--again' in a, '--screen' in a; want = [(v.partition(':')[0].strip(), shlex.split(v.partition(':')[2])) for v in a[1:] if v not in ('--again', '--screen')]
     results = tools.ROOT/'run'; results.mkdir(parents=True, exist_ok=True); listed = results/f'motion-{name}.txt'
@@ -115,10 +123,10 @@ def main():
         for n, o in want: print(f'{n}: a bit more than a minute. Please do not touch the PC.', flush=True); play(f'motion-{name}-{n}', list(o), screen)
         listed.write_text('\n'.join(n for n, _ in want), encoding='utf-8')
     seen = {n: {s: look(f, screen) for s, f in (filmed if screen else bursts)(f'motion-{name}-{n}').items()} for n, _ in want}; wide = max(len(n) for n in seen) + 2; first = next(iter(seen))
-    said = [f'{"STOP":10}{"VARIANT":{wide}}{"LOST AT STOP":>14}' + ''.join(f'{"AFTER " + str(n):>9}' for n in (1, 2, 4, 8)) + f'{"DETAIL IN MOTION":>18}{"AT REST":>9}']
+    said = [f'{"STOP":10}{"VARIANT":{wide}}{"LOST AT STOP":>14}' + ''.join(f'{"AFTER " + str(n):>9}' for n in (1, 2, 4, 8)) + f'{"DETAIL IN MOTION":>18}{"AT REST":>9}{"FLICKER":>9}']
     for stop in seen[first]:
         for n in seen:
-            s = seen[n][stop]; l = s['lost']; said.append(f'{stop:10}{n:{wide}}{l[0]:14.2f}' + ''.join(f'{l[i]:9.2f}' for i in (1, 2, 4, 8)) + f'{100 * s["moving"] / seen[first][stop]["moving"]:16.0f} %{100 * s["detail"] / seen[first][stop]["detail"]:7.0f} %')
+            s = seen[n][stop]; l = s['lost']; said.append(f'{stop:10}{n:{wide}}{l[0]:14.2f}' + ''.join(f'{l[i]:9.2f}' for i in (1, 2, 4, 8)) + f'{100 * s["moving"] / seen[first][stop]["moving"]:16.0f} %{100 * s["detail"] / seen[first][stop]["detail"]:7.0f} %{s["flicker"]:9.2f}')
         out = results/f'motion-{name}-{stop}.jpg'; sheet(stop, {n: seen[n][stop] for n in seen}, out, screen); said.append(f'{"":10}picture: {tools.short(out)}')
     print('\n'.join(said)); (results/f'motion-{name}.log').write_text('\n'.join(said) + '\n', encoding='utf-8')
 
