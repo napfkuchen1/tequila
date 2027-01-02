@@ -668,13 +668,45 @@ A scene needs at least one `measure` or `zone`, and every name only once. Save i
 
 ## With an AI agent
 
-The skill [`benchmark-pr`](../.agents/skills/benchmark-pr/SKILL.md) makes agents test a pull request in one and the same way: read the code and what the author claims, state hypotheses, plan scenarios and settings, measure against `main`, and write the report. Ask for it in your own words:
+The skill [`benchmark-pr`](../.agents/skills/benchmark-pr/SKILL.md) makes agents test a pull request in one and the same way: read the code and what the author claims, state hypotheses, plan scenarios and settings, measure against `main`, and write the report. Ask for it in your own words, or start from one of these requests. Put your own values in place of what is in `[ ]`.
 
-> Benchmark pull request 450 and tell me what it does to fps and graphics memory.
+**A pull request of somebody else**
+
+```text
+Benchmark pull request [450] of recompdev/tequila against main.
+I want to know: [does it raise fps, and what does it do to graphics memory and memory].
+Profile: [series-s, series-x, ps5-pro, ps5-pro-rt, or choose by the code].
+Frame generation: [off, 2x, or 3x and 4x with the MFG Unlocker].
+At most [30] minutes with the game open.
+```
+
+**A branch of your own**
+
+```text
+Benchmark my local branch [my-branch] against main.
+What I changed, and what I expect: [a larger cache, less use of the processor in the city].
+Profile: [choose by the code]. At most [30] minutes with the game open.
+Publish nothing, the result is for me.
+```
+
+- **Only commits are measured.** Changes that are not committed are not in the build.
+- If the branch is in another clone, bring it into the one with the benchmark. Neither changes its current branch by that:
+
+  ```powershell
+  git fetch [FOLDER OF THE OTHER CLONE] my-branch:refs/heads/my-branch
+  ```
+
+**Only the analysis**, without the game
+
+```text
+Analyse pull request [450] for the benchmark and make the test plan. Build and play nothing.
+```
+
+Agents with commands for skills take the same behind the name: `/benchmark-pr pull request 450, profile ps5-pro, at most 30 minutes`.
 
 | Agent | Finds it in | Tried |
 |---|---|---|
-| Claude Code | `.claude\skills`, a pointer to the skill | steps 1 to 5, told to read the file. Not whether it finds it by itself |
+| Claude Code | `.claude\skills`, a pointer to the skill | steps 1 to 5, told to read the file. It found a personal shortcut (below) by itself; the folder of the project was not tried |
 | Cursor, GitHub Copilot, Devin | `.agents\skills`, by their documentation | no |
 | any other | tell it: "read `.agents/skills/benchmark-pr/SKILL.md` and follow it" | no |
 
@@ -685,6 +717,22 @@ Agents that look into both folders may list it twice. Either one will do.
 **An agent in the cloud cannot measure**, as it has neither the game nor your card. It makes the test plan, and somebody with the game goes on from there, with or without an agent.
 
 The plan and the report are saved in `benchmark\run`, which git ignores.
+
+### From any folder
+
+An agent finds the skill only if it is opened in a clone that has it. To use it from other projects too, or while you work on a branch without it, make a shortcut of your own. For Claude Code that is the file `.claude\skills\benchmark-pr\SKILL.md` in your user folder:
+
+```markdown
+---
+name: benchmark-pr
+description: Benchmarks a pull request, a branch or a release of Tequila against main, for fps and the use of the hardware.
+---
+
+Read [CLONE]/.agents/skills/benchmark-pr/SKILL.md and follow it.
+Run its python commands in [CLONE]/benchmark/bench and its git commands in [CLONE], whatever the current folder is.
+```
+
+`[CLONE]` is the folder of the clone with the benchmark. Keep that clone on a branch that has the skill, and open a new session if the agent does not list it yet.
 
 ---
 

@@ -40,7 +40,9 @@ Given a finished test plan instead of a pull request: check that the head commit
 
 ### 1. Collect
 
-From GitHub: title, description, head commit, base, changed files, commits, comments, linked issues, and whether others have measured it already. Write down the **head commit**: everything you say is about that one. Any way to read GitHub will do, for example `gh pr view <NUMBER> --comments`, or without an account `https://api.github.com/repos/recompdev/tequila/pulls/<NUMBER>`, with `/files` and `/commits` behind it, and `.../issues/<NUMBER>/comments`.
+From GitHub: title, description, head commit, base, changed files, commits, comments, linked issues, and whether others have measured it already. A branch or a release is measured in the same way: its name stands in place of `pr:<NUMBER>`. Changes that are not committed are not in the build, so look with `git status` and say so. Gate A holds for it too.
+
+Write down the **head commit**: everything you say is about that one. Any way to read GitHub will do, for example `gh pr view <NUMBER> --comments`, or without an account `https://api.github.com/repos/recompdev/tequila/pulls/<NUMBER>`, with `/files` and `/commits` behind it, and `.../issues/<NUMBER>/comments`.
 
 Stop here, and say why and what kind of test it needs instead, if
 
@@ -87,6 +89,8 @@ Check first that nothing else uses the PC: games, recordings, builds, other agen
 ```powershell
 python versions.py main pr:<NUMBER> --reviewed <COMMIT> --profile <PROFILE> --times 3
 ```
+
+`--reviewed` is for pull requests only: leave it out for a branch or a release.
 
 It builds `main` and `main` with the pull request merged, plays warm-ups that do not count, and measures in turn. A switch is tested with one build, at its old and its new value. Those are `0` and `1` only if it is on or off; for a size or a number read in the code what the values mean:
 
