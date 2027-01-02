@@ -86,7 +86,7 @@ To run:
 | the game, title build 1.0.2.1 | the scenes work only with this one |
 | an ordinary Tequila, installed or unpacked | it lends its upscalers, and is only read |
 | [Python](https://python.org) 3.10 or newer, 64 bit, with Pillow | `python -m pip install pillow` |
-| a build of Tequila that has the scenes | see [Build](#build). Releases up to v1.1.0 do not have them |
+| a build of Tequila that has the scenes | see [Build](#build). Releases up to v2.0.0 do not have them |
 | a save after the prologue, not in the middle of a mission | copied once; your own is not touched |
 | free space | 10 GB for the first run of a build, 2 GB after that |
 
@@ -185,8 +185,8 @@ python versions.py HEAD --build-only
 This builds the commit that is checked out, from a fresh copy and without leftovers. It takes about 5 to 10 minutes. The build goes to the data folder as `build-<version>-<commit>`, for example `build-c-1a2b3c4d5`.
 
 - **Changes that are not committed are not in it.** The script says so if there are some. Commit them first; a local commit is enough.
-- **Other versions** are built the same way: a release (`v1.1.0`), another tag, a commit, a branch, or a pull request. See [Options](#versionspy).
-- **A version from before the scenes** gets them added while it is built. That works for v1.1.0 and what is based on it. If a version has changed the same places in the code, the script names the files and stops.
+- **Other versions** are built the same way: a release (`v2.0.0`), another tag, a commit, a branch, or a pull request. See [Options](#versionspy).
+- **A version from before the scenes** gets them added while it is built. That works for v2.0.0, v1.1.0 and what is based on them. If a version has changed the same places in the code, the script names the files and stops.
 - **You rarely need this step alone.** `versions.py` without `--build-only` builds what is missing and then measures.
 
 ---
@@ -419,12 +419,12 @@ Give the lower one first: it is the base. Against `main` the result would be tha
 ### 6. Two releases
 
 ```powershell
-python versions.py v1.1.0 HEAD
+python versions.py v1.1.0 v2.0.0
 ```
 
-The scenes fit into v1.1.0-rc1 and v1.1.0. They also fit into v1.2.0-rc2, by the code: it was not built or played with them. They do not fit into v1.0.0, v1.0.1-rc2 and 2.0.0-rc1, where the code around them differs; the script says so and names the files.
+The scenes fit into v1.1.0-rc1, v1.1.0 and v2.0.0. They also fit into v1.2.0-rc2, by the code: it was not built or played with them. They do not fit into v1.0.0, v1.0.1-rc2 and 2.0.0-rc1, where the code around them differs; the script says so and names the files.
 
-A version that has all of `main` that is in your checkout gets the scenes as they are now, with everything corrected in them since. An older one gets them as they first were.
+A version that has all of `main` that is in your checkout gets the scenes as they are now, with everything corrected in them since. An older one gets them as they first were. So v1.1.0 comes without the later corrections, and its traffic can be another one than in v2.0.0; the commit `44305603`, which is v1.1.0 with all of them, is the fairer one to compare with.
 
 ### 7. DLSS, FSR and XeSS
 
@@ -749,7 +749,7 @@ Builds what is missing and measures versions in turn: `python versions.py A B [C
 | A version can be | Example |
 |---|---|
 | a build that is there | `build-c-1a2b3c4d5` |
-| a release or another tag | `v1.1.0` |
+| a release or another tag | `v2.0.0` |
 | a commit, or what is checked out | `1a2b3c4d5`, `HEAD` |
 | a branch, here or of a remote | `my-branch`, `origin/my-branch` |
 | `main` of recompdev/tequila, as GitHub has it | `main` |
@@ -1159,7 +1159,7 @@ If the list cannot be read, one vehicle after the other makes way, and the car i
 
 **Some vehicles do not appear.** Now and then the game did not make a few of them, and waiting for them took up to some minutes, which are not measured. A full list of cars was one reason, see above, and no longer is. The result says how many are missing.
 
-**Not every version can be measured.** The scenes fit into v1.1.0-rc1, v1.1.0 and what is based on them, and into v1.2.0-rc2, but not into v1.0.0, v1.0.1-rc2 and 2.0.0-rc1.
+**Not every version can be measured.** The scenes fit into v1.1.0-rc1, v1.1.0, v2.0.0 and what is based on them, and into v1.2.0-rc2, but not into v1.0.0, v1.0.1-rc2 and 2.0.0-rc1.
 
 ## Scenario matrix
 

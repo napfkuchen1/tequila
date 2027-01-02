@@ -20,7 +20,7 @@ Once, in the folder `bench`:
 
     python versions.py HEAD --build-only
 
-It takes about 5 to 10 minutes. Releases up to v1.1.0 do not have the scenes, so a build of your own is needed.
+It takes about 5 to 10 minutes. Releases up to v2.0.0 do not have the scenes, so a build of your own is needed.
 
 ## Run it
 
