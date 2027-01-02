@@ -2,7 +2,7 @@
 import contextlib, importlib.util, io, json, os, random, re, sys, tempfile, time, unittest
 from pathlib import Path
 from unittest import mock
-import compare, hw, report, run, system, tools
+import compare, frames, hw, report, run, share, system, tools
 
 
 def refused(f, *a):
@@ -370,7 +370,7 @@ class Report(unittest.TestCase):
         names = [f'{n}-0101-000000-{i}' for n in ('main', 'pr') for i in (1, 2, 3)]; self.assertIn('fps: -10.0 %', self.said(*names[:3], '--', *names[3:], '--title', 'x'))
 
     def test_speed_and_hardware_are_two_answers(self):
-        self.six(50, 50, vram=7000); t = self.said('0101-000000'); self.assertIn('**Result on this PC: no clear difference.**', t); self.assertIn('**Speed:** No clear difference: fps, 1 % low.', t)
+        self.six(50, 50, vram=7000); t = self.said('0101-000000'); self.assertIn('**Result on this PC: no clear difference.**', t); self.assertIn('**Speed:** No clear difference: fps, 1% low.', t)
         self.assertRegex(t, r"\*\*Hardware:\*\* the game's graphics memory -14\.3 % \(6\.81 to 5\.84 GB, better\)\. No clear difference: the game's memory, the game's use of the card, power of the card, the game's use of the processor\."); self.assertIn('**Whole PC** has Windows and every other program', t)
         one = self.said('main-0101-000000-1', '--', 'pr-0101-000000-1'); self.assertIn('Not decided, one run of a side: the game\'s graphics memory -14.3 %', one); self.assertEqual(report.brief('Hardware', report.HARDWARE, lambda k: False, None), '')
 
@@ -420,6 +420,70 @@ GUIDE = tools.ROOT.parent/'docs'/'benchmark.md'
 
 
 @unittest.skipUnless(GUIDE.is_file(), 'the folder benchmark alone, without the documents of Tequila')
+class Frames(unittest.TestCase):
+    LINE = '2027-01-02T08:00:30.000000Z  INFO tequila_pc::scene: scene: score walk: {n} frames in {s:.1f} s, 50.0 fps, 1% low 40.0, 0.1% low 30.0, median 20.0 ms, 99th percentile 25.0 ms, longest 60.0 ms, over 25 ms: 3'
+
+    def test_decimals_are_cut_and_not_rounded(self):
+        for v, want in ((59.97, '59.9'), (59.999, '59.9'), (60.0, '60.0'), (56.1, '56.1'), (0.3, '0.3'), (0, '0.0')): self.assertEqual(frames.cut(v), want)
+
+    def test_what_the_frames_say(self):
+        n = frames.numbers([10] * 990 + [50] * 10); self.assertEqual((n['p90'], n['p95'], n['p99'], n['longest'], n['median']), (10, 10, 10, 50, 10)); self.assertAlmostEqual(n['low'], 20); self.assertAlmostEqual(n['fps'], 1000 / 10.4)
+        n = frames.numbers(range(1, 101)); self.assertEqual((n['p90'], n['p95'], n['p99']), (90, 95, 99)); self.assertEqual(frames.numbers([20])['low01'], 50)
+
+    def test_a_stutter_stands_out_from_the_frames_around_it(self):
+        self.assertEqual(frames.stutters([10] * 100 + [50] + [10] * 100), 1); self.assertEqual(frames.stutters([50] + [10] * 200 + [50]), 2)
+        self.assertEqual(frames.stutters([5] * 50 + [10] + [5] * 50), 0, 'nobody sees 5 ms more'); self.assertEqual(frames.stutters([10] * 100 + [40] * 200), 0, 'slow is no stutter'); self.assertEqual(frames.stutters([20]), 0)
+        random.seed(3); t = [random.choice((9, 10, 11, 10, 30)) for _ in range(500)]
+        def plain(i): lo = min(max(0, i - frames.AROUND), len(t) - 2 * frames.AROUND - 1); near = sorted(t[lo:lo + 2 * frames.AROUND + 1]); return near[(len(near) - 1) * 3 // 4]
+        self.assertEqual(frames.stutters(t), sum(ms >= 2 * plain(i) and ms >= plain(i) + 8 for i, ms in enumerate(t)))
+
+    def test_frames_that_are_not_those_of_the_log_do_not_count(self):
+        with tempfile.TemporaryDirectory() as d:
+            shots = Path(d)/'shots'; shots.mkdir(); f = shots/'walk.frames.txt'; text = self.LINE.format(n=3, s=.06)
+            for body, good in (('20\n20\n20\n', True), ('20\n20\n', False), ('20\nx\n20', False), ('20\nnan\n20', False), ('20\n-1\n20', False), ('', False), ('900\n900\n900', False)):
+                f.write_text(body); p, = frames.of(text, d); self.assertEqual(bool(p['times']), good, body); self.assertEqual(p['stutters'] is None, not good); self.assertEqual(p['longest'], 20 if good else 60)
+            f.write_bytes(b'\xff\xfe\x00'); self.assertIsNone(frames.of(text, d)[0]['times'])
+
+    def test_the_parts_together(self):
+        a, b = (dict(name=n, seconds=s, count=len(t), times=t) | frames.numbers(t) for n, s, t in (('a', 1, [10] * 100), ('b', 3, [20] * 150))); o = frames.overall([a, b])
+        self.assertEqual((o['fps'], o['longest'], o['stutters'], o['p90']), (62.5, 20, 0, 20)); self.assertEqual(o['low'], (100 + 50 * 3) / 4)
+        b |= dict(times=None, p90=None, stutters=None); o = frames.overall([a, b]); self.assertIsNone(o['p90']); self.assertIsNone(o['stutters']); self.assertEqual(o['longest'], 20)
+
+
+class Share(unittest.TestCase):
+    def test_the_fps_on_the_screen_follow_the_base(self):
+        line = '2027-01-02T08:00:{:02}.000000Z  INFO tequila_pc::render::frames: {} fps, 17.0 ms a frame, the longest 67.6 ms, 2 long; {} fps with generated ones; 6434 of 11226 MiB'; end = tools.seconds('2027-01-02T08:00:30Z')
+        t = '\n'.join(['settings x: options set: frame_generation=2x', line.format(5, 99, 198), line.format(15, '42.4', 85), line.format(25, '40.0', 80)])
+        self.assertAlmostEqual(run.on_screen(t, end, 20, 40.9), 81.8); self.assertEqual(run.on_screen(t.replace('85', '42').replace('80', '40'), end, 20, 40), 40); self.assertIsNone(run.on_screen('', end, 20, 40))
+        self.assertAlmostEqual(run.screen(t, [(end, 10, 50), (end, 30, 40)]), 85); self.assertIsNone(run.screen(t, [(end, 20, 50), (0, 20, 40)]))
+
+    def test_the_picture_without_the_black_beside_it(self):
+        black = lambda box: 0; grey = lambda box: 90
+        for screen, wanted, box in (((3440, 1440), '2560x1440', (440, 0, 3000, 1440)), ((2560, 1440), '2560x1440', (0, 0, 2560, 1440)), ((3840, 2160), '2560x1440', (0, 0, 3840, 2160)), ((1920, 1200), '2560x1440', (0, 60, 1920, 1140)), ((5120, 1440), '3440x1440', (840, 0, 4280, 1440)), ((1080, 1920), '1920x1080', (0, 656, 1080, 1264)), ((1366, 768), '2560x1440', (0, 0, 1366, 768))):
+            self.assertEqual(tools.picture_in(screen, wanted, black), box, screen); self.assertEqual(tools.picture_in(screen, wanted, grey), (0, 0, *screen), 'what is not black is no bar')
+
+    def test_the_largest_programs(self):
+        text = '"chrome.exe","1","Console","1","1.048.576 K"\n"chrome.exe","2","Console","1","524,288 K"\n"small.exe","3","Console","1","9 K"\n"svchost.exe","4","Services","0","9.999.999 K"\nrubbish\n"x.exe","5","Console","1","N/A"'
+        self.assertEqual(tools.largest(text), [(1.5, 'chrome.exe')]); self.assertEqual(tools.largest(''), [])
+
+    def test_the_pc_without_starting_anything(self):
+        pc = system.quick(); self.assertIn('Windows', pc['windows']); self.assertIn('GB usable', pc['memory']); self.assertTrue(pc['processor'])
+        self.assertNotRegex(json.dumps(pc), re.escape(os.environ.get('COMPUTERNAME', 'no name')) + '|' + re.escape(os.environ.get('USERNAME', 'no name')))
+
+    def test_rays_are_what_the_log_says(self):
+        built = 'PC renderer: structures: 79 built'
+        for text, want in ((built, 'on (hardware)'), (built + '\nray tracing is off: nothing is built for rays', 'off'), ('this card traces no rays out of ordinary programs', 'off, this card cannot do it'), ('', '?'), ('structures: 0 built', '?')): self.assertEqual(share.rays(text, {}, {}), want)
+        for name in ('LARP_RT', 'larp_menu_rt'): self.assertIn('ray_tracing=off', refused(tools.checked, [('--set', f'{name}=off')]))
+
+    def test_only_what_somebody_chose_is_a_variable(self):
+        self.assertEqual(share.variables(dict(set=['LARP_DLSS_PRESET=5', r'LARP_CACHE_DIR=C:\x', r'LARP_A=C:\me\mods', 'LARP_B=1', 'LARP_B=2'])), {'LARP_A': 'mods', 'LARP_B': '2'}); self.assertEqual(share.variables({}), {})
+
+    def test_places_belong_to_the_scenes_of_the_benchmark(self):
+        for scene in run.MINUTES:
+            for part in re.findall(r'(?m)^(?:measure|zone) (\S+)', tools.written(run.here/'scenes'/scene/'scene.txt')): self.assertTrue(share.place(scene, part), part)
+        self.assertEqual(share.place('mine', 'city-walk'), '')
+
+
 class Guide(unittest.TestCase):
     """docs/benchmark.md has what the scripts have. Whoever adds an option, a variable or a key adds it there as well."""
     def setUp(self):
@@ -461,6 +525,39 @@ class Guide(unittest.TestCase):
                 if at: self.assertIn(at, anchors(there.read_text(encoding='utf-8')), f'{file.name}: {to}')
 
 
+
+
+class Columns(unittest.TestCase):
+    def test_a_steady_rhythm_is_no_stutter(self):
+        """Every third frame was counted where long and short ones take turns, and 15 at each end of a part with every second one long."""
+        import frames
+        for rhythm in ([9, 22], [9, 9, 25], [8, 24, 24]): self.assertEqual(frames.stutters(rhythm * 400), 0, rhythm)
+        self.assertEqual(frames.stutters([10] * 300 + [60] * 5 + [10] * 300), 5); self.assertEqual(frames.stutters([60] + [10] * 300 + [40]), 2)
+
+    def test_no_cell_of_a_number_breaks_in_two(self):
+        """A page breaks a narrow column at an ordinary space: `24.5 ms` stood in two lines, and `0.1 % low` in three."""
+        import share
+        self.assertEqual([share.whole(t) for t in ('0.1% low', '24.5 ms')], ['0.1%\u00a0low', '24.5\u00a0ms'])
+
+    def test_what_belongs_together_stands_together(self):
+        """The rates, the times of the frames, the card with its memory, the processor and the memory; the report has them in the same order."""
+        import report, share
+        self.assertEqual([c[0] for c in share.COLUMNS], ['fps', 'shown', 'low01', 'low', 'p90', 'p95', 'p99', 'longest', 'stutters', 'gpu', 'vram', 'cpu', 'ram'])
+        own = [m for m in report.MEASURES if m in report.FRAMES]; self.assertEqual(own, list(report.FRAMES)); self.assertEqual(own, [c[0] for c in share.COLUMNS][:len(own)])
+
+
+
+class Matrix(unittest.TestCase):
+    """Several scenes in one test."""
+    def test_a_matrix_is_read_or_refused(self):
+        self.assertEqual(tools.scenes_of('short:3, long:1'), [('short', 3), ('long', 1)])
+        for bad in ('', 'short', 'short:0', 'short:-1', 'nowhere:1', 'short:1,short:2', 'short:3,', '../x:1', 'short:100'): self.assertTrue(refused(tools.scenes_of, bad), bad)
+
+    def test_a_profile_a_build_has_not_played_is_seen(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(tools, 'DATA', Path(d)):
+            self.assertFalse(tools.other_profiles('build-a', 'short', 'ps5-pro'))  # nothing is known
+            run_ = Path(d)/'play'/'x'; run_.mkdir(parents=True); (run_/'config.json').write_text(json.dumps(dict(scene=r'C:\b\scenes\short\scene.txt', profile='series-s', cmd=[str(Path(d)/'build-a'/'tequila.exe')])), encoding='utf-8')
+            self.assertEqual([tools.other_profiles(*x) for x in (('build-a', 'short', 'series-s'), ('build-a', 'short', 'ps5-pro'), ('build-a', 'long', 'ps5-pro'), ('build-b', 'short', 'ps5-pro'))], [False, True, False, False])
 
 
 if __name__ == '__main__': unittest.main()

@@ -7,9 +7,8 @@ import json
 import re
 import sys
 from pathlib import Path
+import frames
 import tools
-
-SCORE = re.compile(r"scene: score ([\w.-]+): (\d+) frames in ([\d.]+) s, ([\d.]+) fps, 1% low ([\d.]+)")
 
 # How many times its own uncertainty a difference has to be, so that chance makes it in one of 20 comparisons only; by the number of runs minus 2.
 STUDENT = (0, 12.71, 4.30, 3.18, 2.78, 2.57, 2.45, 2.36, 2.31, 2.26, 2.23, 2.20, 2.18, 2.16, 2.14, 2.13, 2.12, 2.11, 2.10, 2.09, 2.09)
@@ -53,19 +52,12 @@ def about(path):
 
 
 def read(path):
-    """part -> (fps, 1 % low), and `overall`: all frames by all seconds, the 1 % low averaged by time"""
+    """part -> (fps, 1% low), and `overall`: all frames by all seconds, the 1% low averaged by time"""
     path = find(path)
-    out, frames, seconds, low = {}, 0, 0, 0
-    with open(path, encoding="utf-8", errors="replace") as log:
-        for line in log:
-            m = SCORE.search(re.sub(r"\x1b\[[0-9;]*m", "", line))
-            if m and m[1] != "all":
-                out[m[1]] = (float(m[4]), float(m[5]))
-                frames += int(m[2]); seconds += float(m[3]); low += float(m[5]) * float(m[3])
-    if not out:
+    parts = frames.of(path.read_text(encoding="utf-8", errors="replace"), path.parent)
+    if not parts:
         sys.exit(f"{path}: no score in it, did the scene run to its end?")
-    out["overall"] = (frames / seconds, low / seconds)
-    return out
+    return {p["name"]: (p["fps"], p["low"]) for p in (*parts, frames.overall(parts))}
 
 
 def mean(values):
@@ -116,12 +108,12 @@ def main():
     for note in notes:
         print(f"NOTE: {note}")
     wide = max(map(len, names)) + 2
-    for i, title in enumerate(("FPS", "1 % LOW")):
+    for i, title in enumerate(("FPS", "1% LOW")):
         head = " |".join(f"{f'build {letter}':>{8 * len(build)}}" for letter, build in zip("AB", builds)) if len(builds) == 2 else ""
         print(f"\n{title:{wide}}{head}")
         for name in names:
             of = [[run[name][i] for run in build] for build in builds]
-            line = f"{name:{wide}}" + " |".join("".join(f"{v:8.1f}" for v in values) for values in of)
+            line = f"{name:{wide}}" + " |".join("".join(f"{frames.cut(v):>8}" for v in values) for values in of)
             spread = max(differ(values) for values in of)
             if len(of) == 2:
                 by = 100 * (mean(of[1]) / mean(of[0]) - 1)

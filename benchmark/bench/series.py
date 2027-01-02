@@ -1,19 +1,40 @@
-"""series.py [--scene SCENE] [--times 2] "base" "NAME: OPTIONS for run.py" ...
+"""series.py [--scene SCENE] [--times 2 | --matrix short:3,long:1] "base" "NAME: OPTIONS for run.py" ...
 Several variants one after another, unattended and in turn (A B, B A, A B ...). Runs that hang are repeated. At the end each variant beside the first.
 The comparison also goes to benchmark/run/series-DATE.log, and with the use of the hardware and the PC to report-DATE-NAME.md (see report.py).
+--matrix plays several scenes, each so often, and each gets its own comparison and report: runs of different scenes are never put together. All warm-ups
+come first, then it says that the measuring begins. With --minutes N a later scene that no longer fits into that time is left out, and it says so.
 Example: python series.py --scene city-rain base "perf: --ini upscaler_mode=performance" "v1: --build build-v1.0.0" """
 import argparse, json, os, re, subprocess, sys, time
 from pathlib import Path
 import tools
 here = Path(__file__).resolve().parent; os.chdir(here)
 p = argparse.ArgumentParser(allow_abbrev=False, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-p.add_argument('--scene', default='short'); p.add_argument('--times', type=int, default=2); p.add_argument('variant', nargs='+')
+p.add_argument('--scene', default='short'); p.add_argument('--times', type=int, default=2); p.add_argument('--matrix'); p.add_argument('--minutes', type=float); p.add_argument('variant', nargs='+')
 a = p.parse_args(); where = ['--scene', a.scene]
 if a.times < 1: sys.exit('--times: at least 1')
 want = tools.variants(a.variant)
 if any(x.split('=')[0] == '--scene' for _, o in want for x in o): sys.exit('--scene stands before the variants: all of them are measured in the same one')
+if a.minutes and not a.matrix: sys.exit('--minutes goes with --matrix')
+steps = tools.scenes_of(a.matrix) if a.matrix else []
 tools.pillow()
 for _, options in want: tools.free(tools.given_to(options)); tools.generation(own := list(options)); tools.profile(tools.profile_in(own))
+if steps:
+    import run
+    env = dict(os.environ, PYTHONUTF8='1')
+    build = lambda o: tools.folder(run.option(list(o), '--build') or tools.build())
+    for scene, _ in steps:
+        done = set()
+        for n, options in want:
+            b = build(options); which = tools.profile_in(list(options))
+            if (b, which) in done or run.warm_mark(b, scene).exists() and not tools.other_profiles(b, scene, which): continue
+            done.add((b, which)); print(f'Warm-up of {scene} on {b}', flush=True)
+            if (r := subprocess.run([sys.executable, 'run.py', f'warm-{scene}-{len(done)}-{time.strftime("%m%d-%H%M%S")}', '--scene', scene, '--only-warm-up', *options], stdin=subprocess.DEVNULL, env=env)).returncode: sys.exit(r.returncode)
+    print(f'\nREADY. The measuring begins now ({a.matrix}). Please leave the PC alone until the result appears.', flush=True); t0 = time.monotonic(); codes = []
+    for i, (scene, times) in enumerate(steps):
+        need = run.MINUTES.get(scene, 3) * times * len(want)
+        if i and a.minutes and (time.monotonic() - t0) / 60 + need > a.minutes * 1.25: print(f'\nLEFT OUT: {scene}, {times} runs each. {(time.monotonic() - t0) / 60:.0f} of {a.minutes:.0f} minutes are over, and it takes about {need:.0f}', flush=True); continue
+        print(f'\n########## {scene}, {times} runs each', flush=True); codes.append(subprocess.run([sys.executable, 'series.py', '--scene', scene, '--times', str(times), *a.variant], stdin=subprocess.DEVNULL, env=env).returncode)
+    print(f'\nMeasured for {(time.monotonic() - t0) / 60:.0f} minutes', flush=True); sys.exit(codes[0])  # the first scene is the one that decides
 tools.outside(); stamp = time.strftime('%m%d-%H%M%S'); stop = False; runs = {n: [] for n, _ in want}
 results = tools.ROOT/'run'; results.mkdir(parents=True, exist_ok=True); play = tools.DATA/'play'; play.mkdir(parents=True, exist_ok=True); out = open(results/f'series-{stamp}.log', 'w', encoding='utf-8')
 def say(text): print(text, flush=True); out.write(text + '\n'); out.flush()

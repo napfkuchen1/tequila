@@ -24,7 +24,7 @@ It takes about 5 to 10 minutes. Releases up to v2.0.0 do not have the scenes, so
 
 ## Run it
 
-Close Tequila, then double-click `Start-Benchmark.cmd` and choose a scene. Or in the folder `bench`:
+Close Tequila and every other program completely (browser, chat, launchers, recording: they take processor, memory and graphics memory), then double-click `Start-Benchmark.cmd` and choose a scene. Or in the folder `bench`:
 
     python run.py my-run
 
@@ -44,10 +44,11 @@ Nothing holds the frames back: V-Sync, frame limits, Reflex and frame generation
 
 ## Read the result
 
-It appears on the screen and is saved to `run\<name>.log`.
+It appears on the screen and is saved to `run\<name>.log`, and as Markdown to `run\<name>.md`. `python share.py --copy` puts the last one into the clipboard.
 
 - **FPS**: frames the game renders each second.
 - **1% LOW**: fps during the slowest 1 % of frames. The closer to FPS, the smoother.
+- **P90, P95, P99**, **LONGEST** and **STUTTERS**: how evenly the frames came.
 - **CARD BUSY**: near 100 % the graphics card sets the pace, well below the processor does.
 - **Game alone** and **Whole PC**: what the game itself used, and what everything that ran used together. Compare the first.
 - **RESULT**: `VALID`, `VALID, WITH WARNINGS` (read them) or `NOT VALID` (the reason stands behind it).

@@ -831,6 +831,16 @@ fn numbers(frames: &[f32]) -> String {
     )
 }
 
+/// Every frame that was measured, in a file beside the pictures: a line each, in milliseconds. Written once the measuring is over, so that it costs
+/// no frame of it. Whoever reads it can count what [`numbers`] does not say. Nothing depends on it: a folder that takes no file is only said.
+fn keep_frames(shots: &Path, name: &str, frames: &[f32]) {
+    let file = shots.join(format!("{name}.frames.txt"));
+    let lines: String = frames.iter().map(|ms| format!("{ms:.3}\n")).collect();
+    if let Err(why) = std::fs::write(&file, lines) {
+        tracing::warn!("scene: the frames of {name} are not kept in {}: {why}", file.display());
+    }
+}
+
 /// How evenly the pictures of the last `whole` milliseconds came: an eye sees by how much one takes longer than the one before, whatever the rate.
 fn steps(times: &[f32], whole: f32) -> String {
     let mut gone = 0.0;
@@ -1385,6 +1395,7 @@ impl Scene {
                         report.measured(report::Measured { name: name.clone(), times: times.clone(), unfocused: *unfocused });
                     }
                     tracing::info!("scene: score {name}: {}", numbers(&times));
+                    keep_frames(&self.shots, name, &times);
                     if let Some(bench) = &mut self.bench {
                         bench.takes(name, times);
                     }
@@ -1433,6 +1444,7 @@ impl Scene {
                         tracing::info!("scene: the flight ends: {legs} leg(s) in {:.3} s, {}", (ends - began) as f64 / 1000.0, stamp(frame));
                         let (here, taken) = (self.here(), camera::times_taken() - self.score.taken);
                         let whole: f32 = self.score.frames.iter().sum();
+                        keep_frames(&self.shots, &here, &self.score.frames);
                         tracing::info!("scene: score {here}: {}; picture taken back {taken} time(s)", self.score.ends());
                         tracing::info!("scene: shown {here}: {}", steps(&crate::render::frames::last_minute(), whole));
                     }
@@ -2249,6 +2261,19 @@ mod tests {
         score.frame(false);
         score.frame(true);
         assert_eq!(score.frames.len(), 1);
+    }
+
+    #[test]
+    fn every_measured_frame_is_kept_in_a_file_and_a_folder_that_takes_none_stops_nothing() {
+        let folder = std::env::temp_dir().join(format!("tequila-frames-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        keep_frames(&folder, "walk", &[23.7004, 8.0, 150.25]);
+        assert_eq!(std::fs::read_to_string(folder.join("walk.frames.txt")).unwrap(), "23.700\n8.000\n150.250\n");
+        keep_frames(&folder, "walk", &[1.0]);
+        assert_eq!(std::fs::read_to_string(folder.join("walk.frames.txt")).unwrap(), "1.000\n", "the last time it was measured counts");
+        std::fs::remove_dir_all(&folder).unwrap();
+        keep_frames(&folder, "walk", &[1.0]);
+        assert!(!folder.exists());
     }
 
     #[test]

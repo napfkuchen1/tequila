@@ -196,7 +196,7 @@ This builds the commit that is checked out, from a fresh copy and without leftov
 ## Run it
 
 1. Close Tequila and its launcher.
-2. Close videos, recordings, overlays and wallpapers that move. They take time from the card.
+2. **Close every other program completely**, also those beside the clock: browser, chat, launchers, recording, overlays, moving wallpapers. A window that is only closed often leaves the program running; end it there, or in the Task Manager. They take processor, memory (RAM) and graphics memory (VRAM) from the game. Before it starts, `run.py` names those with 1 GB of memory and more.
 3. Start it, and do not touch the PC until the result appears.
 
 With the menu: double-click `Start-Benchmark.cmd` in the folder `benchmark`, type a number and press Enter.
@@ -260,32 +260,40 @@ The run is repeated by itself, up to three attempts in all, as `my-run-w2` and `
 
 ## Read the result
 
-It appears on the screen and is saved to `benchmark\run\<name>.log`. This is a real one (Short, RTX 4070 Ti), shortened:
+It appears on the screen and is saved to `benchmark\run\<name>.log`, and as Markdown to `benchmark\run\<name>.md`, see [Share it](#share-it). This is a real one (Short, RTX 4070 Ti), shortened:
 
 ```text
-Build       room2   (folder build-room2)
+Tequila     1.1.0, build room3   (folder build-room3)
 Graphics    NVIDIA GeForce RTX 4070 Ti, driver 621.47
-Processor   13TH GEN INTEL CORE I9-13900K
-Memory      63.7 GiB
+Windows     Windows 11 Pro 26H2, build 26300.10251
+Processor   13th Gen Intel(R) Core(TM) i9-13900K (3.00 GHz)
+Memory      64.0 GB (63.7 GB usable)
 Upscaler    DLSS Balanced (E) 1488x832 > 2560x1440   (what the game drew > what it made of it)
 Screen      3440x1440, the picture of 2560x1440 in the middle of it. --resolution 3440x1440 measures the whole screen
-Picture     frame generation off, reflex off
+Picture     ray tracing on (hardware), ray reconstruction off, DLSS preset E, motion blur off, frame generation off, reflex off
+Variables   no LARP_ variable was set for this run
+Place       city-walk: beach road, on foot past a police scene and bars, 22:00
+Place       sunset-drive: highway by car, 20:05
 Profile     Series S   (--profile series-s; the game ran as Xbox Series S)
 Display     small   (compare only runs with the same display)
-Warm-up     not needed, this build has played short before
+Warm-up     played before this run, not counted (r-short-warm)
 Shaders     all there, no measured frame waited for one
 
-PART           SECONDS     FPS  1% LOW  LONGEST FRAME  CARD BUSY  CARD CLOCK  CARD TEMP
-city-walk           27    41.3    36.2          32 ms       67 %    2775 MHz       63 C
-sunset-drive        30    69.8    52.8          21 ms       99 %    2760 MHz       69 C
----------------------------------------------------------------------------------------
-OVERALL             57    56.3    44.9          32 ms
+PART           SECONDS      FPS  0.1% LOW  1% LOW  P90 ms  P95 ms  P99 ms   LONGEST  STUTTERS
+city-walk           27     42.0      30.4    34.2    25.6    26.1    27.4     34 ms         0
+sunset-drive        30     69.3      42.2    48.8    16.5    17.2    19.3     27 ms         0
+---------------------------------------------------------------------------------------------
+OVERALL             57     56.4      36.6    41.9    24.5    25.3    26.6     34 ms         0
 
-Graphics card   84 % busy, 2767 MHz, 144 W, at most 72 C
-Game alone      processor 33 %, memory 15.1 GB (18.1 GB reserved), graphics memory 6.1 GB, graphics card 71 % as Windows counts it, 100 % of all its work
-Whole PC        processor 35 %, its busiest thread 77 %, memory 37.9 GB (22.1 GB before the game), graphics memory 7.4 GB of 12.0 GB (1.3 GB before the game)
-Other programs  0.7 % of the processor
-Before the game  the card was 2 % busy at 210 MHz, as good as idle
+PART            CARD BUSY  CARD CLOCK  CARD TEMP
+city-walk            70 %    2775 MHz       63 C
+sunset-drive         99 %    2760 MHz       68 C
+
+Graphics card   85 % busy, 2767 MHz, 146 W, at most 70 C
+Game alone      processor 36 %, memory 15.3 GB (18.2 GB reserved), graphics memory 6.0 GB, graphics card 70 % as Windows counts it, 100 % of all its work
+Whole PC        processor 38 %, its busiest thread 81 %, memory 40.3 GB (25.2 GB before the game), graphics memory 7.4 GB of 12.0 GB (1.4 GB before the game)
+Other programs  0.8 % of the processor
+Before the game  the card was 0 % busy at 315 MHz, as good as idle
 
 WHAT COULD HOLD THE FRAMES BACK
   V-Sync            off
@@ -299,16 +307,25 @@ WHAT COULD HOLD THE FRAMES BACK
 RESULT: VALID. Every part was measured completely.
 ```
 
-What it says: in `sunset-drive` the card is 99 % busy, so a faster card or less work for it gives more fps. In `city-walk` it is only 67 % busy: there the processor sets the pace, and a change for the card shows little.
+What it says: in `sunset-drive` the card is 99 % busy, so a faster card or less work for it gives more fps. In `city-walk` it is only 70 % busy: there the processor sets the pace, and a change for the card shows little.
 
 | Line | Meaning |
 |---|---|
+| **Date** | when it was played, in GMT, whatever Windows is set to |
+| **Tequila** | its version and its build |
+| **Windows**, **Processor**, **Memory** | as `msinfo32` shows them: edition and version, the name and its base clock, what is fitted and what Windows can use |
+| **Picture** | whether rays were traced and Ray Reconstruction was at work, by the game's own log and not by what was asked for; the DLSS preset; motion blur, which is off in every run |
+| **Variables** | the `LARP_*` you gave with `--set`. Your own of Windows do not reach the game: they are named, without their values |
+| **Place** | where a part plays and what happens there |
 | **Upscaler** | its mode, its preset (the letter of the DLSS model, or the version of FSR or XeSS), the size the game drew and the size it was made into. The same mode is not the same work at another size |
 | **Profile** | the [console profile](#8-the-console-profiles), and the console the game really ran as |
 | **Warm-up**, **Shaders** | whether the run was warm, see [The warm-up](#the-warm-up) |
 | **FPS** | frames the game renders each second. Generated ones are never in it |
+| **0.1% LOW** | fps during the slowest 0.1 % of frames |
 | **1% LOW** | fps during the slowest 1 % of frames. The closer to FPS, the smoother. Under OVERALL it is the mean of the parts by their length |
-| **LONGEST FRAME** | the worst single hitch |
+| **P90**, **P95**, **P99** | of 100 frames 90, 95 or 99 took no longer than this. Under OVERALL they are of all frames of the run |
+| **LONGEST** | the worst single hitch |
+| **STUTTERS** | how many frames took at least twice as long as usual, and 8 ms more. Usual is what three of four of the 60 frames around it did not exceed, so a steady rhythm of short and long frames is none. A part that is slow all the time has none: that is what FPS says. Mostly 0, as the warm-up takes those of new shaders. The Markdown has the column only if something stuttered |
 | **CARD BUSY** | near 100 %: the graphics card sets the pace. Well below: the processor does. It is that of the whole card, from `nvidia-smi` |
 | **Game alone** | what the game itself used, see [The game and the whole PC](#the-game-and-the-whole-pc) |
 | **Whole PC** | the same with Windows and every other program, and how much was taken before the game was there |
@@ -317,6 +334,23 @@ What it says: in `sunset-drive` the card is 99 % busy, so a faster card or less 
 | **WHAT COULD HOLD THE FRAMES BACK** | every limiter and how it was, by the game's own log. `!!` in front means it did hold frames back |
 | **Your own settings.ini has ...** | what limits *your* game, from your `settings.ini` (`frame_rate`, `reflex` and so on) and `launcher-config.json` (`vsync`, `allowTearing`, `frameCap`, `useMfgUnlocker` and so on). The benchmark neither uses nor changes these files |
 | **PROFILE** | every setting of the profile, what was left out of it, and which profile your own game is nearest to |
+
+Fps are cut after one decimal, not rounded: 59.97 is 59.9.
+
+**What is measured** ends before the picture at the end of a part is taken, and before the way to the next part. The hitch you see there is in no number. The time of every measured frame is in `shots\<part>.frames.txt`. Versions of the game from before that only say fps, both lows, P99 and the longest frame: what nobody knows is `?`.
+
+### Share it
+
+`benchmark\run\<name>.md` has a table of what varies, and below it once what does not: the PC, the versions, the settings, the date in GMT. It has no path and no name of your PC. To put it into the clipboard:
+
+| | |
+|---|---|
+| with the run | `python run.py my-run --copy` |
+| later, the newest run | `python share.py --copy`, or `6` in the menu of `Start-Benchmark.cmd` |
+| several runs in one table | `python share.py base-1 quality-1 --copy`. A setting is in the table only if the runs differ in it |
+| all runs of a name | `python share.py "quality-*"` takes those that count |
+
+The columns stand in groups: the settings that differ, the rates (FPS, 0.1% low, 1% low; with frame generation Base FPS and FG FPS, which says `off` for a run without it), the times of the frames (P90 to stutters), the graphics card with its memory, the processor and the memory of the PC.
 
 ### The game and the whole PC
 
@@ -347,7 +381,7 @@ In the data folder, `play\<name>\shots`: one picture of every part, and `screen.
 
 ## Use cases
 
-Times are for Short with builds that are warm, and were measured on an RTX 4070 Ti. A new build adds about 6 minutes for building and 6 for its first warm-up.
+Times are for Short with builds that are warm, and were measured on an RTX 4070 Ti. A new build adds about 6 minutes for building, about 10 for converting its shaders at the first start, and its warm-up.
 
 ### 1. My PC, once
 
@@ -477,6 +511,12 @@ python versions.py main my-branch --times 4
 
 About 16 minutes. Two runs of each find about 3 %; for less, more runs are needed. Look at `OVERALL` and at its `+/-`. If it still says `no clear difference`, the honest result is that none was found with this many runs.
 
+Several scenes in one go, within about half an hour of measuring. The builds and the warm-ups come first and on top of it:
+
+```powershell
+python versions.py main my-branch --matrix short:3,long:1 --minutes 30
+```
+
 ### 12. A scene of my own, in the rain
 
 ```powershell
@@ -551,15 +591,16 @@ python run.py fg-2x --frame-generation 2x
 python series.py "fg3-old: --build BUILD-1 --frame-generation 3x --mfg-unlocker" "fg3-new: --build BUILD-2 --frame-generation 3x --mfg-unlocker"
 ```
 
-The result then has both numbers. A real one, 4x on an RTX 4070 Ti (one run, in which the game was behind another window for 7 s):
+The result then keeps three numbers apart. A real one, 2x on an RTX 4070 Ti:
 
 ```text
-FRAME GENERATION 4x with the MFG Unlocker
-  city-walk       41 fps rendered, 164 shown
-  sunset-drive    54 fps rendered, 205 shown
+FRAME GENERATION 2x
+  PART                   BASE FPS  GENERATED         FG FPS
+  city-walk                  40.9       40.9           81.8   fps
+  sunset-drive               58.6       58.6          117.3   fps
 ```
 
-`rendered` is what the game itself made, and what `FPS` and `compare.py` count. `shown` is with the generated ones.
+`BASE FPS` is what the game itself made. The table of the parts, the lows, the percentiles, the stutters and `compare.py` are about these alone, and the game answers to your hands at this rate. `FG FPS` is with frame generation, so with the generated ones too: the base by the number of pictures Streamline showed to each frame.
 
 | Card | Generator | Possible |
 |---|---|---|
@@ -710,7 +751,9 @@ Plays one scene on one build and sums it up: `python run.py [NAME] [OPTIONS]`
 | `--set` | `NAME=VALUE` | | an environment variable for Tequila. Several times |
 | `--overlay` | `small`, `full`, `off` | `small` | |
 | `--warm-up` | | by itself when needed | not together with `--no-warm-up` |
+| `--only-warm-up` | | | plays the warm-up and stops |
 | `--no-warm-up` | | | |
+| `--copy` | | | puts the result as Markdown into the clipboard. Without it nothing touches the clipboard |
 | `--compare` | names of earlier runs | | puts them beside this one |
 | `--frame-generation` | `2x`, `3x`, `4x` | off | see [Frame generation](#frame-generation) |
 | `--mfg-unlocker` | | off | only with `--frame-generation`, and on a GeForce RTX |
@@ -738,6 +781,8 @@ Several variants in turn, unattended: `python series.py [--scene SCENE] [--times
 |---|---|---|
 | `--scene` | as above. Stands before the variants and holds for all of them | `short` |
 | `--times` | runs of each variant | `2` |
+| `--matrix` | several scenes, each so often, in place of `--scene` and `--times`: `short:3,long:1`. All warm-ups come first, then it says `READY`. Each scene has its own report | |
+| `--minutes` | with `--matrix`: the time of the measuring. A later scene that no longer fits is left out | no limit |
 | `"NAME: OPTIONS"` | a name of up to 60 characters, and any options of `run.py` except `--scene` | |
 
 A path with spaces goes between single quotation marks inside the double ones: `"own: --set 'LARP_DLSS_PATH=C:\my dlss'"`.
@@ -760,14 +805,20 @@ Builds what is missing and measures versions in turn: `python versions.py A B [C
 |---|---|---|
 | `--scene` | as above | `short` |
 | `--times` | runs of each version | `2` |
+| `--matrix`, `--minutes` | as in `series.py` | |
 | `--plan` | shows what would happen and how long it takes. Builds and starts nothing | |
 | `--build-only` | builds, and does not measure. One version is enough then | |
+| `--alone` | with `--build-only` and a pull request: does not build `main` beside it. For a switch of the pull request, tested in its one build | |
 | `--reviewed` | the commit of a pull request you have read. Once for each | |
 | `--profile`, `--ini`, `--set`, `--resolution`, `--frame-generation`, `--mfg-unlocker` | as in `run.py`, for every run | |
 
 ### compare.py
 
 `python compare.py RUN ... [-- RUN ...]`. No options. A run is its name, or its file in `run`. With one group it shows how much the runs differ, with two whether B is faster than A.
+
+### share.py
+
+`python share.py [RUN ...] [--copy] [--out FILE]`: results as Markdown, see [Share it](#share-it). Without a name it takes the newest run that counts. Runs of different scenes, and runs that are not valid, are refused. If a line has something that should not be published, for example a path in an option, it says so.
 
 ### report.py
 
@@ -777,7 +828,7 @@ What two versions or settings did with the hardware, as text for a pull request:
 
 The first lines give two answers, whichever measure decides:
 
-- **Speed**: fps, 1 % low, and with generated frames the fps on the screen.
+- **Speed**: fps, 1% low, and with generated frames FG FPS.
 - **Hardware**: the game's graphics memory, its memory, its use of the card and the processor, and the power of the card. What differs has its values, the rest is named as `No clear difference`.
 
 The rows that begin with `The game` are of the game alone, those with `Whole PC` have Windows and every other program in them, see [The game and the whole PC](#the-game-and-the-whole-pc). Where runs are too old to know the game alone, the report says so and takes the whole PC.
@@ -793,8 +844,8 @@ The rows that begin with `The game` are of the game alone, those with `Whole PC`
 
 | `--primary` | Is | Better |
 |---|---|---|
-| `fps`, `low` | the rendered frames, and their 1 % low | more |
-| `shown` | fps on the screen, only with `--frame-generation` | more |
+| `fps`, `low` | the rendered frames, and their 1% low | more |
+| `shown` | FG FPS, with the generated frames; only with `--frame-generation` | more |
 | `vram`, `vrammean` | graphics memory of the game, at most and on average | less |
 | `gameram`, `game` | memory of the game, at most: in the RAM, and reserved | less |
 | `cardvram` | graphics memory of the whole card, for runs too old to know that of the game | less |
@@ -888,6 +939,8 @@ These belong to the benchmark. To set them by `--set` is refused, and the messag
 | `LARP_INPUT_SCRIPT`, `LARP_NO_PADS` | the input | |
 | `LARP_ENGINE`, `LARP_SKIP_START` | the native engine, and the way into the world | |
 
+`LARP_RT` and `LARP_MENU_RT` are refused as well: the native version does not listen to them, and a run "without rays" would have traced them all the same. Use `--ini ray_tracing=off`.
+
 `LARP_LOG` may be changed, but has to keep the level `info`, as the results are read from the log: `--set LARP_LOG=render=debug,info`.
 
 These are the same in every run, and can be changed with `--ini` or `--set` if that is what you want to measure:
@@ -899,7 +952,6 @@ These are the same in every run, and can be changed with `--ini` or `--set` if t
 | `LARP_DLSS_PRESET` | `5`, which is preset E |
 | `motion_blur`, `depth_of_field` | `off` |
 | `skip_intro` | `on` |
-| `LARP_RT` | `hardware` |
 | `LARP_MIP_BIAS` | `stable` |
 | `LARP_LAZY_PIPELINES` | `0` |
 | `LARP_SUBRENDER_WORKERS` | `auto` |
@@ -936,6 +988,7 @@ In the clone, `benchmark\`:
 | `Start-Benchmark.cmd` | menu and start |
 | `benchmark.ini` | settings of this PC, optional |
 | `run\<name>.log` | the result of a run |
+| `run\<name>.md` | the same as Markdown, to paste somewhere |
 | `run\series-<time>.log` | the result of a series. `report.py` reads it |
 | `run\report-<time>-<name>.md` | the same with the use of the hardware, the versions and the PC, ready for a pull request |
 | `run\motion-<name>.log`, `.txt`, `-<stop>.jpg` | the result of `motion.py` |
@@ -962,7 +1015,7 @@ In `play\<name>\`:
 | `unlocker.log` | only with `--mfg-unlocker`: the unlocker's own log. `opens=` in it counts how often its menu was opened |
 | `others.csv` | once a second: what other programs took from the processor, and which one most |
 | `pm.csv`, `ab.csv` | from PresentMon and MSI Afterburner, if they are there |
-| `shots\` | the pictures |
+| `shots\` | the pictures, and `<part>.frames.txt`: how many ms each measured frame took, a line each |
 | `config.json` | what was played |
 | `result.json` | what came of it |
 | `invalid` | an empty file: this run does not count |
@@ -973,6 +1026,8 @@ In `play\<name>\`:
 | Field | Content |
 |---|---|
 | `profile`, `scene`, `overlay`, `ini`, `set` | the options |
+| `pc` | Windows, the processor and the memory |
+| `left_out` | the names of your own variables that did not reach the game |
 | `free` | `true` if nothing limits frames and none are generated |
 | `mfg_unlocker` | whether it was asked for |
 | `exe`, `cmd` | the first 12 digits of the SHA-256 of `tequila.exe`, and how it was called |
@@ -1096,6 +1151,8 @@ Look for the words of the message. `...` stands for what differs.
 | `The graphics card ran at only` ... `MHz` | no | the reason stands behind it. Close overlays and recording tools; if that does not help, restart the PC |
 | `Other programs used` ... `of the processor` | up to 10 % | close what it names |
 | `Another program kept the graphics card` | up to 10 % | a video, a recording, a wallpaper that moves |
+| `The memory of the PC was nearly full` | yes | more than 95 % of it was in use. Close other programs |
+| `Other programs held` ... `of graphics memory` | yes | more than a quarter of the card's memory was taken before the game started. Close them |
 | `The game was behind another window` | no | do not touch the PC, and turn notifications off |
 | `Something held the player up on the way` | no | run it again |
 | `vehicles of ... never appeared` | up to 20 % missing | run it again |
@@ -1157,6 +1214,10 @@ If the list cannot be read, one vehicle after the other makes way, and the car i
 | `tequila.exe+0x26ea7a` | 1 | the place `engine/wheelguard.rs` is for, with the guard on |
 | `tequila.exe+0x13b42cf` | 1 | nothing yet |
 
+**The game starts in one of two brightnesses**, with the same build and the same settings: `city-walk` of Short had a mean of about 27 or 41, on v1.1.0 and on v2.0.0. The fps are the same in both, so results stay valid. Only do not say from one start that a change made the picture darker or brighter. The cause is not known.
+
+**`empty on` can crash the game.** In a scene that stood still at four places it did so in 2 of 4 runs on v2.0.0 (`tequila.exe+0x35b72af`). With `population off` in its place it did not happen in the 8 runs since. Short, Medium and Long do not use it; the scenes of `motion.py` do, and were not tried for this.
+
 **Some vehicles do not appear.** Now and then the game did not make a few of them, and waiting for them took up to some minutes, which are not measured. A full list of cars was one reason, see above, and no longer is. The result says how many are missing.
 
 **Not every version can be measured.** The scenes fit into v1.1.0-rc1, v1.1.0, v2.0.0 and what is based on them, and into v1.2.0-rc2, but not into v1.0.0, v1.0.1-rc2 and 2.0.0-rc1.
@@ -1181,6 +1242,7 @@ What was tried, and how. *Real*: in the game. *Simulated*: the real scripts with
 | Situation | Real | Simulated |
 |---|---|---|
 | DLSS, FSR, XeSS | yes | yes |
+| ray tracing on and off, Ray Reconstruction on | yes | yes |
 | the four console profiles | yes | yes |
 | a screen of another shape than 16:9 | yes | yes |
 | first run of a build, with converting shaders | yes | yes |
@@ -1195,7 +1257,7 @@ What was tried, and how. *Real*: in the game. *Simulated*: the real scripts with
 
 ### Scenarios by area
 
-The simulated scenarios, 236 in all, every one passed on 2027-01-02. The list with each of them is in [the pull request they were made for](https://github.com/napfkuchen1/tequila/pull/1).
+The simulated scenarios, 441 in all, every one passed on 2027-01-02. The list of the first ones is in [the pull request they were made for](https://github.com/napfkuchen1/tequila/pull/1).
 
 | Area | Scenarios | Among them |
 |---|---|---|
@@ -1206,6 +1268,10 @@ The simulated scenarios, 236 in all, every one passed on 2027-01-02. The list wi
 | the game | 27 | crashes, hangs, lost scenes, missing vehicles, Ctrl+C |
 | profiles and upscalers | 25 | the four profiles, also on cards that cannot do all of them, sizes, presets, Ray Reconstruction put aside |
 | comparing | 17 | equal versions, small gains, runs that do not belong together |
+| the result, its record and its Markdown | 56 | broken or missing files of frames, older runs, a path, a key or a name in a value, the clipboard refused, rays and presets by what the log says |
+| crossings | 96 | every upscaler with and without rays, Ray Reconstruction, generated frames and motion blur, at two sizes |
+| the tables in the hands of people | 25 | the same run twice in other capitals, `quality-*`, a file that must not be written over, frames in a steady rhythm, files of frames in other formats, twelve runs, `>` in PowerShell and cmd |
+| pairs | 28 | every kind of run beside every other: with and without generated frames, with and without stutters, older builds, rays off |
 | the warm-up | 12 | new build, new profile, a crash in it, shaders that are always late |
 | scenes and the picture in motion | 7 | names that are taken, no pictures, mistyped options |
 
@@ -1234,6 +1300,8 @@ motion.py ──> play.py                 scenes.py, parts.py ──> scene.txt
 | `play.py` | one start of the game: folder, settings, variables, samples, and when to end it |
 | `series.py`, `versions.py` | the order of runs; what has to be built |
 | `compare.py` | the statistics |
+| `frames.py` | fps, lows, percentiles and stutters out of the time of each frame |
+| `share.py` | one or several results as Markdown, and the facts that belong to them |
 | `report.py`, `system.py` | a comparison with the use of the hardware, and the PC, as text for a pull request |
 | `motion.py` | pictures of a moving camera |
 | `hw.py`, `ab.py` | samples of processor, memory, other programs and Afterburner |

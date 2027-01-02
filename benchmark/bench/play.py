@@ -44,9 +44,10 @@ for kv in [*(f'{k}={v}' for k, v in tools.FREE_INI.items()), 'motion_blur=off', 
 pad = out/'pad.txt'; pad.write_text('# steps are appended while the scene runs\n')
 shots = out/'shots'; shots.mkdir(); mods = out/'mods'; mods.mkdir()
 e = dict(os.environ)
-for k in [k for k in e if k.upper().startswith(('LARP_', 'TEQUILA_', 'VKD3D_', 'DXVK_'))]: del e[k]  # what the player has set for their own game
+left = sorted(k for k in e if k.upper().startswith(('LARP_', 'TEQUILA_', 'VKD3D_', 'DXVK_')))
+for k in left: del e[k]  # what the player has set for their own game
 e |= dict(LARP_DATA_DIR=str(out/'data'), LARP_CACHE_DIR=str(S/'cache'), LARP_MODS_DIR=str(mods), LARP_NO_MODS='1', LARP_DLSS_PATH=str(teq/'dlss'), LARP_FSR_PATH=str(teq/'fsr'),
-    LARP_XESS_PATH=str(teq/'xess'), LARP_DLSS_INT8_DIR=str(teq/'dlss-int8'), LARP_LOG='info', NO_COLOR='1', LARP_RT='hardware', LARP_MIP_BIAS='stable', LARP_ENGINE='native',
+    LARP_XESS_PATH=str(teq/'xess'), LARP_DLSS_INT8_DIR=str(teq/'dlss-int8'), LARP_LOG='info', NO_COLOR='1', LARP_MIP_BIAS='stable', LARP_ENGINE='native',
     LARP_RESOLUTION=a.resolution, LARP_SUBRENDER_WORKERS='auto', LARP_LAZY_PIPELINES='0', LARP_PERF_OVERLAY={'off': '0', 'small': 'mini', 'full': '1'}[a.overlay], LARP_WEATHER_FIX='1', LARP_DS_SPEAKER='0',
     LARP_STREAMLINE_DIR=str(teq/'streamline'), LARP_SHADER_REPLACE=str(shaders),
     LARP_SKIP_START='1', LARP_SCENE=str(Path(a.scene).resolve()), LARP_SCENE_SHOTS=str(shots), LARP_SCENE_END='quit', LARP_SCENE_CURTAIN='1', LARP_INPUT_SCRIPT=str(pad), LARP_NO_PADS='1', **tools.FREE_SET)
@@ -87,11 +88,11 @@ def driver_events(since):
     q = f"*[System[Provider[@Name='nvlddmkm' or @Name='Display'] and TimeCreated[timediff(@SystemTime) <= {ms}]]]"
     return subprocess.run(['wevtutil', 'qe', 'System', f'/q:{q}', '/c:5', '/f:text'], capture_output=True, text=True, errors='replace').stdout.strip()
 from PIL import ImageGrab, ImageStat
-import hw
+import hw, system
 def screen_light():
     # what the primary monitor really shows (the game's own shots are taken before the picture is presented)
     im = ImageGrab.grab().convert('RGB')
-    if not (shots/'screen.jpg').exists(): im.save(shots/'screen.jpg', quality=92)  # one as the player sees it, with the display
+    if not (shots/'screen.jpg').exists(): im.crop(tools.picture_in(im.size, a.resolution, lambda box: max(hi for _, hi in im.crop(box).getextrema()))).save(shots/'screen.jpg', quality=92)  # one as the player sees it, with the display
     return max(ImageStat.Stat(im.resize((320, 180))).stddev)
 WALK = ['+0s stick l 0 1', '+0.5s down A', '+3s stick r 0.5 0', '+4s stick r 0 0', '+7s stick r -0.5 0', '+8s stick r 0 0', '+11s up A', '+11s stick l 0 0']
 MENU = ['+0.5s press MENU', '+4s press A', '+7s press B', '+8.5s press B', '+10s press B']
@@ -111,7 +112,7 @@ ctypes.windll.kernel32.SetThreadExecutionState(0x80000003)  # nobody touches the
 exe = S/a.build/'tequila.exe'; rest = tools.at_rest(SMI) if SMI else {}; fields = tools.columns(SMI) if SMI else []; t0 = clock()
 cmd = [str(exe), 'run', '--execute', '--console', tools.profile(a.profile)[0], str(game)]
 rtss = 'rtss.exe' in subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True, errors='replace').stdout.lower()
-(out/'config.json').write_text(json.dumps(dict(profile=a.profile, mfg_unlocker=a.mfg_unlocker, free=not a.mfg_unlocker and not tools.holding([('--ini', x) for x in a.ini] + [('--set', x) for x in a.set]), cmd=cmd, exe=hashlib.sha256(exe.read_bytes()).hexdigest()[:12], card_before=rest, rtss=rtss, overlay=a.overlay, tequila=str(teq), ini=a.ini, set=a.set, scene=a.scene, start=time.strftime('%FT%T'), save=str(backup/a.saves) if backup else 'none'), indent=1))
+(out/'config.json').write_text(json.dumps(dict(pc=system.quick(), left_out=left, profile=a.profile, mfg_unlocker=a.mfg_unlocker, free=not a.mfg_unlocker and not tools.holding([('--ini', x) for x in a.ini] + [('--set', x) for x in a.set]), cmd=cmd, exe=hashlib.sha256(exe.read_bytes()).hexdigest()[:12], card_before=rest, rtss=rtss, overlay=a.overlay, tequila=str(teq), ini=a.ini, set=a.set, scene=a.scene, start=time.strftime('%FT%T'), save=str(backup/a.saves) if backup else 'none'), indent=1))
 native = S/a.build/'native'; logs = {}
 if a.mfg_unlocker and native.is_dir(): tools.menu_closed(native); logs = tools.unlocker_logs(native)
 proc = subprocess.Popen(cmd, env=e, stdout=open(out/'outer.log', 'w'), stderr=subprocess.STDOUT)
