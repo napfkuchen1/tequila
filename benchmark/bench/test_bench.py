@@ -58,6 +58,7 @@ class Limits(unittest.TestCase):
             there = lambda t: mock.patch.object(tools.subprocess, 'run', lambda *a, **k: mock.Mock(stdout=t))
             with there('"explorer.exe","1"'): self.assertEqual(tools.rivatuner_limit(), 0)
             with there('"RTSS.exe","1"'):
+                with mock.patch.object(tools, 'limiter_off', lambda: True): self.assertEqual(tools.rivatuner_limit(), 0)
                 self.assertEqual(tools.rivatuner_limit(), 114); (at/'tequila.exe.cfg').write_text('Limit=0\n'); self.assertEqual(tools.rivatuner_limit(), 0)
 
     def test_what_held_the_frames_back_after_all_is_seen_in_the_log(self):

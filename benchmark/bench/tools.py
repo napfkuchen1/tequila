@@ -424,10 +424,20 @@ def driver_limits():
     finally: call(0xdad9cff8, session)
 
 
+def limiter_off():
+    """Whether the limits of RivaTuner are switched off as a whole, as its hotkey does it: the profiles still have them then. It only asks."""
+    dll = FILES86/'RivaTuner Statistics Server'/'RTSSHooks64.dll'
+    if not dll.is_file(): return False
+    try: ask = ctypes.WinDLL(str(dll)).GetFlags
+    except (OSError, AttributeError): return False
+    ask.restype = ctypes.c_uint32; return bool(ask() & 4)  # RTSSHOOKSFLAG_LIMITER_DISABLED in its SDK
+
+
 def rivatuner_limit():
     """The frame limit RivaTuner holds the game to now, 0 if none."""
     t = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True, errors='replace').stdout.lower()
     if '"rtss.exe"' not in t: return 0
+    if limiter_off(): return 0
     for p in ('tequila.exe.cfg', 'Global'):
         at = FILES86/'RivaTuner Statistics Server'/'Profiles'/p
         said = dict(re.findall(r'(?mi)^(Limit|LimitDenominator)\s*=\s*(\d+)', at.read_text(errors='replace'))) if at.is_file() else {}
