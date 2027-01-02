@@ -77,6 +77,10 @@ const NO_INDEX: u32 = 0x3f_ffff;
 const LOAD_WAIT: Duration = Duration::from_secs(10);
 /// How long a spawned vehicle is looked for near the player.
 const SPAWN_LOOK: Duration = Duration::from_secs(10);
+/// The same where it did not come and is made again (one that comes is there after 0.3 s), and how often it is made in all.
+/// Each time one of the traffic makes way: on a PC where it never came beside 104 or 119 of them, it always came beside 97.
+const SPAWN_LOOK_AGAIN: Duration = Duration::from_millis(1500);
+const SPAWN_TRIES: u32 = 40;
 const SPAWN_REACH: f32 = 30.0;
 /// GET_CLOSEST_VEHICLE's flags as the title's scripts pass them (0 faults).
 const CLOSEST_FLAGS: u64 = 70;
@@ -612,7 +616,7 @@ pub(super) fn frame(t: &mut Thread, c: &Ctx, now: Instant) {
         make(s.key);
         let r = s.request.take();
         release(sp, r);
-        s.until = now + SPAWN_LOOK;
+        s.until = now + if s.tries == 0 { SPAWN_LOOK } else { SPAWN_LOOK_AGAIN };
         super::set_spawn_stage(Some(super::SpawnStage::Placing));
         if !traffic {
             tracing::info!("trainer: the vehicle's model is in; spawned beside {} others", super::replay::in_all());
@@ -659,11 +663,11 @@ pub(super) fn frame(t: &mut Thread, c: &Ctx, now: Instant) {
             super::set_spawn_stage(None);
             let all = super::replay::in_all();
             // (With a traffic there are vehicles that can make way for it. The traffic's own are asked for again there.)
-            if super::replay::making().is_none() && super::replay::count() > 0 && tries < 3 {
+            if super::replay::making().is_none() && super::replay::count() > 0 && tries < SPAWN_TRIES {
                 spawn(t, key);
                 if let Some(s) = t.spawning.as_mut() {
                     s.tries = tries;
-                    tracing::info!("trainer: the vehicle did not come, {all} vehicles in all; one of the traffic makes way, and it is made once more");
+                    tracing::info!("trainer: the vehicle did not come, {all} vehicles in all; one of the traffic makes way, and it is made once more (try {})", tries + 1);
                     return;
                 }
             }
