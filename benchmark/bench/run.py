@@ -64,7 +64,7 @@ def table(path, head):
     if not path.exists(): return out
     for l in path.read_text(encoding='utf-8', errors='replace').splitlines()[1 if head else 0:]:
         w = [x.strip() for x in l.split(',')]
-        try: out.append((float(w[0]), [float(x) for x in w[1:]]) if head else (datetime.strptime(w[0], '%Y/%m/%d %H:%M:%S.%f').timestamp(), [tools.number(x) for x in w[1:7]] + [int(w[7], 16) if w[7].startswith('0x') else 0, int(w[9]) if len(w) > 9 else 0]))
+        try: out.append((float(w[0]), [float(x) if x else None for x in w[1:]]) if head else (datetime.strptime(w[0], '%Y/%m/%d %H:%M:%S.%f').timestamp(), [tools.number(x) for x in w[1:7]] + [int(w[7], 16) if w[7].startswith('0x') else 0, int(w[9]) if len(w) > 9 else 0]))
         except (ValueError, IndexError): pass
     return out
 
@@ -73,6 +73,13 @@ def in_step(rows, beside):
     """nvidia-smi writes local time, and a shell may have told Python another one (TZ, as MSYS2 and Cygwin set it): hw.csv, written in the same seconds, says how many quarters of an hour lie between."""
     off = round((beside[-1][0] - rows[-1][0]) / 900) * 900 if rows and beside else 0
     return [(t + off, v) for t, v in rows] if off else rows
+
+
+def by_game(rows):
+    """What the game alone used, of rows of hw.csv: (percent of the processor, GB in the RAM, GB reserved, GB of graphics memory, percent of the card as Windows counts it, how much of all the card did that is). None: not known, as in runs from before it was asked for."""
+    col = lambda i: [r[i] for r in rows if len(r) > i and r[i] is not None]; gb = lambda v: v / 1024 if v else None
+    both = [(r[8], r[9]) for r in rows if len(r) > 9 and r[8] is not None and r[9]]
+    return mean(col(6)), gb(most(col(4))), gb(most(col(5))), gb(most(col(7))), mean(col(8)), min(100, 100 * sum(a for a, _ in both) / sum(b for _, b in both)) if both else None
 
 
 def other_programs(path, parts):
@@ -140,13 +147,18 @@ def summary(name, build, scene, text, looked, overlay, asked, fg=None, unlocker=
     say('-' * (wide + 73), f'{"OVERALL":{wide}}{total:8.0f}{all_fps:8.1f}{sum(p[5] * p[3] for p in parts) / total:8.1f}{max(p[6] for p in parts):12.0f} ms')
     if card:
         _, top, full = tools.cards().get(which, ('', None, None)); gb = lambda v: v / 1024 if v is not None else None
-        say('', f'Graphics card   {shown(mean([r[1] for r in card]), ".0f", "%")} busy, {shown(mean([r[2] for r in card]), ".0f", "MHz")}, {shown(mean([r[5] for r in card]), ".0f", "W")}, at most {shown(most([r[4] for r in card]), ".0f", "C")}, memory at most {shown(gb(most([r[0] for r in card])), ".1f", "GB")} of {shown(gb(full), ".1f", "GB")}')
+        say('', f'Graphics card   {shown(mean([r[1] for r in card]), ".0f", "%")} busy, {shown(mean([r[2] for r in card]), ".0f", "MHz")}, {shown(mean([r[5] for r in card]), ".0f", "W")}, at most {shown(most([r[4] for r in card]), ".0f", "C")}')
         held = lambda bits: mean([bool(r[6] & bits) for r in card]) > .3
         why = 'it was too hot' if held(0x20 | 0x40) else 'it reached its power limit' if held(0x4 | 0x80) else 'neither heat nor the power limit explains it; another program or a driver state may hold it there. Close overlays and recording tools, or restart the PC'
         slow = [r[2] for r in card if top and r[1] is not None and r[2] is not None and r[1] > 80 and r[2] < .78 * top]  # working hard, and still far below its clock
         if len(slow) > .05 * len(card): never.append(f'The graphics card ran at only {mean(slow):.0f} MHz for {100 * len(slow) / len(card):.0f} % of the time (it can reach up to {top:.0f} MHz): {why}. The fps are lower than this PC can do. Do not compare this run with others.')
     else: say('', 'Graphics card   no values (' + ('nvidia-smi gave none' if tools.nvidia_smi() else 'nvidia-smi was not found') + ')')
-    if pc: say(f'Processor       {mean([r[0] for r in pc]):.0f} % busy, busiest thread {mean([r[1] for r in pc]):.0f} %, memory in use at most {max(r[2] for r in pc) / 1024:.1f} GB')
+    if pc:
+        own = dict(zip(('processor', 'memory', 'reserved', 'graphics memory', 'graphics card', 'share'), by_game(pc))); line = {'processor': '.0f', 'memory': '.1f', 'graphics memory': '.1f', 'graphics card': '.0f'}
+        say('Game alone      ' + (', '.join(f'{k} {own[k]:{d}} {"%" if d == ".0f" else "GB"}' + (f' ({own["reserved"]:.1f} GB reserved)' if k == 'memory' and own['reserved'] else f' as Windows counts it, {own["share"]:.0f} % of all its work' if k == 'graphics card' and own['share'] is not None else '') for k, d in line.items() if own[k] is not None) or 'no values'))
+        if gone := [k for k in line if own[k] is None]: say(f'                not known for the game alone: {", ".join(gone)}. Whole PC has it with all other programs')
+        first = hw[0][1]; was = lambda v: f' ({v / 1024:.1f} GB before the game)' if v else ''
+        say(f'Whole PC        processor {mean([r[0] for r in pc]):.0f} %, its busiest thread {mean([r[1] for r in pc]):.0f} %, memory {max(r[2] for r in pc) / 1024:.1f} GB{was(first[2] if not first[4] else 0)}' + (f', graphics memory {shown(gb(most([r[0] for r in card])), ".1f", "GB")} of {shown(gb(full), ".1f", "GB")}{was(gpu[0][1][0] if not first[4] else 0)}' if card else ''))
     busy, who = other_programs(play/'others.csv', [(p[1], p[3]) for p in parts])
     if busy is not None:
         named = ', '.join(f'{n} {v:.1f} %' for v, n in who if v >= .1); say(f'Other programs  {busy:.1f} % of the processor' + (f' (most: {named})' if named else ''))
@@ -184,7 +196,8 @@ def summary(name, build, scene, text, looked, overlay, asked, fg=None, unlocker=
     say('', 'FPS             frames the game renders each second, ' + ('without the generated ones, which take time from them' if fg else 'with no V-Sync, frame limit, Reflex or generated frames'),
         '1% LOW          fps during the slowest 1 % of frames: the closer to FPS, the smoother. OVERALL: the mean of the parts by their length',
         'LONGEST FRAME   the worst single hitch',
-        'CARD BUSY       near 100 %: the graphics card sets the pace of that part. Well below: the processor does, and a faster card would change little')
+        'CARD BUSY       near 100 %: the graphics card sets the pace of that part. Well below: the processor does, and a faster card would change little. It is the whole card',
+        'GAME ALONE      what the game itself used, as Windows counts it. WHOLE PC: with Windows and every other program. Processor and card are means, memory the most.\n                For Windows the card is busy while it works, for CARD BUSY (nvidia-smi) also in short pauses between: that is more, unless the card is at its limit')
     warn = never + warn; result(name, valid=True, compare=not never, warnings=warn, profile=profile, upscaler=up, warm_up=warmed, waited_for_shaders=wait, crashed=list(crashed))
     say('', f'RESULT: VALID{", WITH WARNINGS" if warn else ""}. Every part was measured completely.', *(f'WARNING: {w}' for w in warn),
         'Runs of the same build differ by about 1 to 2 %. For a comparison, run each build at least twice.')

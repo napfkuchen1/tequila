@@ -263,7 +263,7 @@ The run is repeated by itself, up to three attempts in all, as `my-run-w2` and `
 It appears on the screen and is saved to `benchmark\run\<name>.log`. This is a real one (Short, RTX 4070 Ti), shortened:
 
 ```text
-Build       c-8de67401d   (folder build-c-8de67401d)
+Build       room2   (folder build-room2)
 Graphics    NVIDIA GeForce RTX 4070 Ti, driver 621.47
 Processor   13TH GEN INTEL CORE I9-13900K
 Memory      63.7 GiB
@@ -276,14 +276,16 @@ Warm-up     not needed, this build has played short before
 Shaders     all there, no measured frame waited for one
 
 PART           SECONDS     FPS  1% LOW  LONGEST FRAME  CARD BUSY  CARD CLOCK  CARD TEMP
-city-walk           27    42.4    36.1          31 ms       69 %    2775 MHz       64 C
-sunset-drive        30    69.9    51.4          29 ms       99 %    2760 MHz       70 C
+city-walk           27    41.3    36.2          32 ms       67 %    2775 MHz       63 C
+sunset-drive        30    69.8    52.8          21 ms       99 %    2760 MHz       69 C
 ---------------------------------------------------------------------------------------
-OVERALL             57    56.9    44.2          31 ms
+OVERALL             57    56.3    44.9          32 ms
 
-Graphics card   85 % busy, 2767 MHz, 146 W, at most 71 C, memory at most 6.8 GB of 12.0 GB
-Processor       37 % busy, busiest thread 79 %, memory in use at most 33.5 GB
-Other programs  0.6 % of the processor
+Graphics card   84 % busy, 2767 MHz, 144 W, at most 72 C
+Game alone      processor 33 %, memory 15.1 GB (18.1 GB reserved), graphics memory 6.1 GB, graphics card 71 % as Windows counts it, 100 % of all its work
+Whole PC        processor 35 %, its busiest thread 77 %, memory 37.9 GB (22.1 GB before the game), graphics memory 7.4 GB of 12.0 GB (1.3 GB before the game)
+Other programs  0.7 % of the processor
+Before the game  the card was 2 % busy at 210 MHz, as good as idle
 
 WHAT COULD HOLD THE FRAMES BACK
   V-Sync            off
@@ -297,7 +299,7 @@ WHAT COULD HOLD THE FRAMES BACK
 RESULT: VALID. Every part was measured completely.
 ```
 
-What it says: in `sunset-drive` the card is 99 % busy, so a faster card or less work for it gives more fps. In `city-walk` it is only 69 % busy: there the processor sets the pace, and a change for the card shows little.
+What it says: in `sunset-drive` the card is 99 % busy, so a faster card or less work for it gives more fps. In `city-walk` it is only 67 % busy: there the processor sets the pace, and a change for the card shows little.
 
 | Line | Meaning |
 |---|---|
@@ -307,12 +309,29 @@ What it says: in `sunset-drive` the card is 99 % busy, so a faster card or less 
 | **FPS** | frames the game renders each second. Generated ones are never in it |
 | **1% LOW** | fps during the slowest 1 % of frames. The closer to FPS, the smoother. Under OVERALL it is the mean of the parts by their length |
 | **LONGEST FRAME** | the worst single hitch |
-| **CARD BUSY** | near 100 %: the graphics card sets the pace. Well below: the processor does |
+| **CARD BUSY** | near 100 %: the graphics card sets the pace. Well below: the processor does. It is that of the whole card, from `nvidia-smi` |
+| **Game alone** | what the game itself used, see [The game and the whole PC](#the-game-and-the-whole-pc) |
+| **Whole PC** | the same with Windows and every other program, and how much was taken before the game was there |
 | **Other programs** | what everything beside the benchmark took from the processor. From 5 % on there is a warning with the names, from 10 % on the run is not compared |
 | **Before the game** | what other programs took from the card before the game was there. The same limits |
 | **WHAT COULD HOLD THE FRAMES BACK** | every limiter and how it was, by the game's own log. `!!` in front means it did hold frames back |
 | **Your own settings.ini has ...** | what limits *your* game, from your `settings.ini` (`frame_rate`, `reflex` and so on) and `launcher-config.json` (`vsync`, `allowTearing`, `frameCap`, `useMfgUnlocker` and so on). The benchmark neither uses nor changes these files |
 | **PROFILE** | every setting of the profile, what was left out of it, and which profile your own game is nearest to |
+
+### The game and the whole PC
+
+Compare the lines of the game. Those of the whole PC change with whatever else is open: of two runs of one build the memory of the whole PC was 40.1 GB in one and 31.7 in the other, that of the game 15.2 in both.
+
+| Value | The game alone | The whole PC |
+|---|---|---|
+| processor | the time Windows counted for the game's process, as part of all threads | all programs |
+| memory | what it has in the RAM, and what it has reserved | all programs, with what was taken before the game |
+| graphics memory | what Windows counts for the game's process | the whole card, from `nvidia-smi` |
+| graphics card | how long its busiest engine worked for the game, and how much of all its work that was | `CARD BUSY`, from `nvidia-smi` |
+
+**The two values of the card are counted differently.** For Windows it is busy while it works. `nvidia-smi` counts a moment as busy in which anything ran at all. At the limit of the card both say 99 %, but where the processor sets the pace Windows said 38 % and `nvidia-smi` 65. That is not other programs: Windows counted the same 38 % for all of them together. Never set one against the other.
+
+If Windows does not give a value, the result says `not known for the game alone`. Nothing is estimated from the whole PC. Runs from before this was asked for only have the game's memory.
 
 ### The verdict
 
@@ -759,9 +778,9 @@ What two versions or settings did with the hardware, as text for a pull request:
 The first lines give two answers, whichever measure decides:
 
 - **Speed**: fps, 1 % low, and with generated frames the fps on the screen.
-- **Hardware**: graphics memory, the game's memory, how busy the card and the processor are, and the power. What differs has its values, the rest is named as `No clear difference`.
+- **Hardware**: the game's graphics memory, its memory, its use of the card and the processor, and the power of the card. What differs has its values, the rest is named as `No clear difference`.
 
-Graphics memory is that of the whole card, with what Windows and other programs hold.
+The rows that begin with `The game` are of the game alone, those with `Whole PC` have Windows and every other program in them, see [The game and the whole PC](#the-game-and-the-whole-pc). Where runs are too old to know the game alone, the report says so and takes the whole PC.
 
 | Option | Values | Without it |
 |---|---|---|
@@ -776,11 +795,12 @@ Graphics memory is that of the whole card, with what Windows and other programs 
 |---|---|---|
 | `fps`, `low` | the rendered frames, and their 1 % low | more |
 | `shown` | fps on the screen, only with `--frame-generation` | more |
-| `vram`, `vrammean` | graphics memory, at most and on average | less |
-| `game` | memory of the game, at most | less |
+| `vram`, `vrammean` | graphics memory of the game, at most and on average | less |
+| `gameram`, `game` | memory of the game, at most: in the RAM, and reserved | less |
+| `cardvram` | graphics memory of the whole card, for runs too old to know that of the game | less |
 | `perwatt` | fps for 100 W of the card | more |
 
-Choose it **before** the runs, for what the change is about. The table has more than 20 lines, and by chance alone about one in 20 looks like a difference. Use of the card and the processor, clock, power, temperature, the longest frame and the memory of the whole PC are shown as well, but do not decide: they are neither good nor bad by themselves, or too much chance.
+Choose it **before** the runs, for what the change is about. The table has about 30 lines, and by chance alone about one in 20 looks like a difference. Use of the card and the processor, clock, power, temperature, the longest frame and the memory of the whole PC are shown as well, but do not decide: they are neither good nor bad by themselves, or too much chance.
 
 `+/-` is that of `compare.py`. For the hardware it is never less than what runs of one build differed by on the PC the benchmark was tested on, so that two runs that happen to agree do not make a difference of nothing.
 
@@ -938,7 +958,7 @@ In `play\<name>\`:
 |---|---|
 | `outer.log` | the game's log. Every number of the result comes from here, or from the next three files |
 | `gpu.csv` | once a second from `nvidia-smi`: time, memory, load, clock, memory clock, temperature, power, what limits the clock, PCIe generation, index of the card |
-| `hw.csv` | once a second: load of the processor and of its busiest thread, memory, memory of the game |
+| `hw.csv` | once a second. Whole PC: load of the processor and of its busiest thread, memory. Game: memory, processor, graphics memory, graphics card. Last, the card for all programs, counted as for the game |
 | `unlocker.log` | only with `--mfg-unlocker`: the unlocker's own log. `opens=` in it counts how often its menu was opened |
 | `others.csv` | once a second: what other programs took from the processor, and which one most |
 | `pm.csv`, `ab.csv` | from PresentMon and MSI Afterburner, if they are there |
@@ -1116,14 +1136,14 @@ Seen on one PC (RTX 4070 Ti, i9-13900K, Windows 11, `main` at `156812b6`, 2027-0
 
 (Before the correction.) The cause: besides its list of all vehicles (700 places) the game has one for cars with 150, and makes a car only while 11 of them are free, its own and ten it keeps. The recorded vehicles of a part stay, out of sight, to be used again in the next one. Here those 119 and the game's own 21 or so around `sunset-drive` had taken 140. With 139 the car comes at once, with 140 it waits for good. How many of its own the game has there differs from place to place.
 
-Now the scene reads how full the list is. If a car has to wait for a place, recorded vehicles go that the part does not need, until it has one and eight more are free, because the game's own cars want places in the same moment. `outer.log` says so: `140 of the title's 150 places for cars are taken`. In Short none has to go, and its results stay comparable: 56.2 and 56.4 fps with this, 56.2 and 56.3 without. `LARP_SCENE_ROOM=0` switches it off, to compare.
+Now the scene reads how full the list is. If a car has to wait for a place, recorded vehicles go that the part does not need, until it has one and eight more are free, because the game's own cars want places in the same moment. `outer.log` says so: `140 of the title's 150 places for cars are taken`. In Short none has to go, and its results stay comparable: 56.0 and 56.3 fps with this, 56.0 and 56.6 without. `LARP_SCENE_ROOM=0` switches it off, to compare.
 
-With it, Medium and Long play to the end here, twice each (a warm-up and a run that counts), with all vehicles there as each part begins. Profile Series S, 2560x1440, DLSS Balanced, driver 621.47, one measured run each:
+With it, Medium and Long played to the end here each time, at least three times each, with all vehicles there as each part begins. Profile Series S, 2560x1440, DLSS Balanced, driver 621.47, the newest run of each:
 
-| Scene | Vehicles taken away | The car is there after | fps | 1 % low | Card busy | Graphics memory | Processor busy | Memory in use |
+| Scene | Vehicles taken away | The car is there after | fps | 1 % low | Graphics card busy | Graphics memory of the game | Processor, the game | Memory of the game |
 |---|---|---|---|---|---|---|---|---|
-| Medium | 9 | 0.6 s | 60.3 | 46.9 | 91 % | 7.2 GB | 38 % | 32.7 GB |
-| Long | 27 | 1.2 s | 62.5 | 50.5 | 94 % | 7.3 GB | 37 % | 32.8 GB |
+| Medium | 9 | 0.6 s | 60.7 | 47.4 | 91 % | 6.0 GB | 36 % | 15.4 GB |
+| Long | 27 | 1.2 s | 62.0 | 51.1 | 93 % | 6.2 GB | 35 % | 15.4 GB |
 
 If the list cannot be read, one vehicle after the other makes way, and the car is made again each time, up to 40 times in all.
 

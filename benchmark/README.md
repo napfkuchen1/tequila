@@ -49,6 +49,7 @@ It appears on the screen and is saved to `run\<name>.log`.
 - **FPS**: frames the game renders each second.
 - **1% LOW**: fps during the slowest 1 % of frames. The closer to FPS, the smoother.
 - **CARD BUSY**: near 100 % the graphics card sets the pace, well below the processor does.
+- **Game alone** and **Whole PC**: what the game itself used, and what everything that ran used together. Compare the first.
 - **RESULT**: `VALID`, `VALID, WITH WARNINGS` (read them) or `NOT VALID` (the reason stands behind it).
 
 [Every line explained](../docs/benchmark.md#read-the-result)
