@@ -99,6 +99,8 @@ pub(super) struct Spawning {
     /// other than these that turns up is the new one, whatever its model reads.
     before: (Option<[u64; 2]>, Option<[u64; 2]>),
     logged: bool,
+    /// How often it was made and not found.
+    tries: u32,
     until: Instant,
     next: Instant,
 }
@@ -250,7 +252,7 @@ pub(super) fn spawn(t: &mut Thread, key: u64) -> &'static str {
     let ask: extern "system" fn(*mut u64, u32) -> usize = unsafe { std::mem::transmute(sp.request) };
     ask(request.as_mut_ptr(), index);
     let now = Instant::now();
-    t.spawning = Some(Spawning { key, request: Some(request), before: (None, None), logged: false, until: now + LOAD_WAIT, next: now });
+    t.spawning = Some(Spawning { key, request: Some(request), before: (None, None), logged: false, tries: 0, until: now + LOAD_WAIT, next: now });
     super::set_spawn_stage(Some(super::SpawnStage::Loading));
     "trainer.done.spawning"
 }
@@ -613,7 +615,7 @@ pub(super) fn frame(t: &mut Thread, c: &Ctx, now: Instant) {
         s.until = now + SPAWN_LOOK;
         super::set_spawn_stage(Some(super::SpawnStage::Placing));
         if !traffic {
-            tracing::info!("trainer: the vehicle's model is in; spawned");
+            tracing::info!("trainer: the vehicle's model is in; spawned beside {} others", super::replay::in_all());
             return;
         }
         s.logged = true;
@@ -652,9 +654,20 @@ pub(super) fn frame(t: &mut Thread, c: &Ctx, now: Instant) {
         .filter(|v| super::replay::making().is_none() || model(*v) == s.key);
     let Some(v) = found else {
         if now >= s.until {
+            let (key, tries) = (s.key, s.tries + 1);
             t.spawning = None;
             super::set_spawn_stage(None);
-            tracing::info!("trainer: the spawned vehicle was not found near the player");
+            let all = super::replay::in_all();
+            // (With a traffic there are vehicles that can make way for it. The traffic's own are asked for again there.)
+            if super::replay::making().is_none() && super::replay::count() > 0 && tries < 3 {
+                spawn(t, key);
+                if let Some(s) = t.spawning.as_mut() {
+                    s.tries = tries;
+                    tracing::info!("trainer: the vehicle did not come, {all} vehicles in all; one of the traffic makes way, and it is made once more");
+                    return;
+                }
+            }
+            tracing::info!("trainer: the spawned vehicle was not found near the player, {all} vehicles in all");
             super::note("trainer.done.spawn_not_found".to_owned());
         }
         return;

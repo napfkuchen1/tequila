@@ -394,12 +394,31 @@ pub(super) fn count() -> usize {
 /// What the title calls the player's car that was there when the last traffic was made; 0: none.
 static CAR: AtomicU32 = AtomicU32::new(0);
 
-/// The player gets another car: the one from the scene before goes.
+/// The player gets another car: the one from the scene before goes. Where there was none, one of the traffic's does, if there is one: with as many as
+/// a full street has the title makes no more, and the player would be left without a car.
 pub(super) fn the_last_car_goes() {
     let car = CAR.swap(0, Ordering::Relaxed);
     if car != 0 {
         direct::make_way(car);
+        return;
     }
+    let mut on = REPLAY.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(s) = on.as_mut().and_then(|r| spare(&mut r.slots)) else { return };
+    if s.name.take().is_some_and(direct::make_way) {
+        tracing::info!("traffic: a {:#x} makes way for the player's car", s.model);
+        // (One that has a way in the traffic that is coming is made anew there.)
+        (s.vehicle, s.tries, s.moved) = (None, if s.way.is_empty() { 3 } else { 0 }, None);
+    }
+}
+
+/// The one of the traffic that is missed least: it waits out of sight, and has no way in this traffic, if there is such a one.
+fn spare(slots: &mut [Slot]) -> Option<&mut Slot> {
+    slots.iter_mut().filter(|s| s.vehicle.is_some() && s.name.is_some()).min_by_key(|s| (s.out, !s.way.is_empty()))
+}
+
+/// How many vehicles the title has, its own too.
+pub(super) fn in_all() -> usize {
+    vehicles().map_or(0, |v| v.len())
 }
 
 /// What the title calls the vehicle just made.
@@ -929,6 +948,18 @@ pub fn told() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_players_car_takes_the_place_of_one_that_waits_unseen() {
+        let mut r = parse("car 1\n0 0 0 0 0 0 0\ncar 2\n0 0 0 0 0 0 0\ncar 3\n0 0 0 0 0 0 0\ncar 4\n0 0 0 0 0 0 0\n").unwrap();
+        assert!(spare(&mut r.slots).is_none(), "none of them is made yet");
+        for (i, s) in r.slots.iter_mut().enumerate() {
+            (s.vehicle, s.name, s.out) = (Some([1 + i as u64, 0]), Some(i as u32), i < 2);
+        }
+        r.slots[3].way.clear();
+        let mut next = || spare(&mut r.slots).map(|s| { s.name = None; s.model });
+        assert_eq!([next(), next(), next(), next(), next()], [Some(4), Some(3), Some(1), Some(2), None]);
+    }
 
     #[test]
     fn a_traffic_asked_for_during_the_turn_of_the_one_before_is_not_lost() {
