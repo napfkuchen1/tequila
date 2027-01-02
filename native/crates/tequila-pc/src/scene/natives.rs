@@ -292,11 +292,6 @@ pub(super) struct Cells(pub(super) [u64; 16]);
 pub(super) struct Natives<'a>(&'a Hook);
 
 impl Natives<'_> {
-    /// Where the title's image is.
-    pub(super) fn base(&self) -> usize {
-        self.0.base
-    }
-
     /// Calls the title's handler of `native` with `argc` argument cells and
     /// `retc` result cells, and gives the results.
     pub(super) fn call(&self, native: Native, args: &mut Cells, argc: usize, retc: usize) -> Cells {
