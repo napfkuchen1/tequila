@@ -374,6 +374,24 @@ def checked(options):
     return out
 
 
+def take_over(build):
+    """A build that never ran gets the converted shaders of the build that ran last, so that it converts only what is new in it. The build it got them from, or None.
+    The game finds them by their content, the card, its driver and Direct3D, not by the build. `finished-*`, `ready-*` and `warm-*` say what one build has done itself and stay with it."""
+    to = DATA/f'cache-{build}'; made = lambda c: c/'pipelines'/'pc'/'pipelines.list'
+    if made(to).exists() or any(to.glob('warm-*')): return None
+    ran = {c: max(m.stat().st_mtime for m in c.glob('warm-*')) for c in DATA.glob('cache-*') if c != to and made(c).exists() and any(c.glob('warm-*'))}
+    if not ran: return None
+    last = max(ran, key=ran.get); part = DATA/f'part-of-cache-{build}'; shutil.rmtree(part, ignore_errors=True)
+    size = sum(f.stat().st_size for f in last.rglob('*') if f.is_file())
+    if shutil.disk_usage(DATA).free < size + 10 * 2**30: return None  # the first run needs room of its own
+    try:
+        shutil.copytree(last, part, ignore=shutil.ignore_patterns('warm-*', 'finished-*', 'ready-*'))
+        if to.exists(): shutil.copytree(part, to, dirs_exist_ok=True); shutil.rmtree(part, ignore_errors=True)
+        else: part.rename(to)  # whole or not at all
+    except OSError: shutil.rmtree(part, ignore_errors=True); return None
+    return last.name.removeprefix('cache-')
+
+
 def free(options):
     if why := holding(checked(options)): sys.exit(why)
 

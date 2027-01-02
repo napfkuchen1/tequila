@@ -37,6 +37,7 @@ def play(name, options, screen):
         o = subprocess.run([*command[:2], name, *command[3:], *more], cwd=HERE, capture_output=True, text=True, encoding='utf-8', errors='replace', env=dict(__import__('os').environ, PYTHONUTF8='1'))
         end = next((l for l in o.stdout.splitlines() if l.startswith('END:')), '')
         if 'ended by itself | exit 0' not in end or not end.endswith('none'): sys.exit(f'{name} is not valid: {end or (o.stdout + o.stderr)[-1200:]}')
+    tools.take_over(build)
     if not mark.exists():  # what has no shader yet is left out of a picture, and would pass for a loss
         print('  a warm-up first, so that all shaders are there', flush=True); once(f'{name}-warm'); mark.parent.mkdir(parents=True, exist_ok=True); mark.touch()
     once(name, *pictures)

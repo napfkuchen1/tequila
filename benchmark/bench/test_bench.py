@@ -238,6 +238,16 @@ class Scenes(unittest.TestCase):
             marks = [run.warm_mark('b', s) for s in ('C:/my scenes/long', r'D:\my scenes\long', '../long', 'long')]; self.assertEqual(len(set(marks)), 4)
             for m in marks: self.assertEqual(m.parent, Path(d)/'cache-b'); m.parent.mkdir(exist_ok=True); m.touch(); self.assertTrue(m.exists())
 
+    def test_a_new_build_takes_over_the_shaders_of_the_build_that_ran_last(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(tools, 'DATA', Path(d)):
+            self.assertIsNone(tools.take_over('new'))
+            for n, (b, warm) in enumerate((('old', True), ('last', True), ('never-ran', False))):
+                pc = Path(d)/f'cache-{b}'/'pipelines'/'pc'; pc.mkdir(parents=True); [(pc/f).write_text(b) for f in ('pipelines.list', 'pipelines.bin', 'finished-1.bin', 'ready-1-2.bin')]
+                if warm: m = Path(d)/f'cache-{b}'/'warm-short'; m.touch(); os.utime(m, (n + 1, n + 1))
+            self.assertEqual(tools.take_over('new'), 'last'); new = Path(d)/'cache-new'
+            self.assertEqual(sorted(f.name for f in new.rglob('*') if f.is_file()), ['pipelines.bin', 'pipelines.list']); self.assertEqual((new/'pipelines'/'pc'/'pipelines.bin').read_text(), 'last')
+            self.assertIsNone(tools.take_over('new')); self.assertIsNone(tools.take_over('old')); self.assertFalse((Path(d)/'part-of-cache-new').exists())
+
     def test_a_scene_without_a_result_is_not_started(self):
         for bad in ('wait 1', 'measure all 10', 'measure a 10\nzone a'): self.assertTrue(refused(run.parts_of, 'x', bad), bad)
         self.assertEqual(run.parts_of('x', 'measure a.1 10\n zone b\n# measure c 1'), ['a.1', 'b'])

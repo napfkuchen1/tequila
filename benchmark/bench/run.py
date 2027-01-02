@@ -355,7 +355,7 @@ def room(build, warm):
     """A disk that runs full in the middle costs the run, and the shaders converted so far."""
     first = not any((tools.DATA/f'cache-{build}').glob('warm-*')); need = 10 if first else 2; at = next(p for p in (tools.DATA, *tools.DATA.parents) if p.exists()); free = shutil.disk_usage(at).free / 2**30
     if free < need: sys.exit(f'Only {free:.1f} GB are free on the disk of {tools.DATA}, {need} are needed{" for the first run of a build (converted shaders)" if first else ""}')
-    if first: print('The first run of this build: the game converts its shaders, that takes some minutes more, with v2.0.0 about a quarter of an hour.' + ('' if warm else ' This run will not count.'), flush=True)
+    if first: print('The first run of this build: the game converts its shaders, that takes some minutes more, with v2.0.0 about a quarter of an hour.' + (f' It takes over those of {had}, which saves about a third of it.' if (had := tools.take_over(build)) else '') + ('' if warm else ' This run will not count.'), flush=True)
 
 
 def watched(command):

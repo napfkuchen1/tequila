@@ -38,7 +38,7 @@ Do not touch the PC until the result appears. Ctrl+C breaks a run off.
 
 You can make [scenes of your own](../docs/benchmark.md#scenes), also from a recorded way in other weather.
 
-The first time a build plays a scene it plays it twice: a warm-up that does not count, then the run that does. The very first one of a build takes some minutes longer, with v2.0.0 about a quarter of an hour, because the game converts its shaders and makes its pipelines.
+The first time a build plays a scene it plays it twice: a warm-up that does not count, then the run that does. The very first one of a build takes some minutes longer, with v2.0.0 about a quarter of an hour, because the game converts its shaders and makes its pipelines. Every further build takes over the shaders of the one before it, which saves about a third of that.
 
 Nothing holds the frames back: V-Sync, frame limits, Reflex and frame generation are off in every run, whatever you use for your own game. Generated frames have [a test of their own](../docs/benchmark.md#frame-generation).
 

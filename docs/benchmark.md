@@ -1314,7 +1314,7 @@ The game's side is in `native\crates\tequila-pc\src\scene`.
 ### One run, step by step
 
 1. `run.py` checks the name, options, scene, files of the scene, limits, save and free space. What is wrong is said **before** a folder is made or a program started.
-2. It decides whether a warm-up is needed: the file `warm-<scene>` in `cache-<build>` says that this build has played the scene.
+2. It decides whether a warm-up is needed: the file `warm-<scene>` in `cache-<build>` says that this build has played the scene. A build that never ran first takes over the converted shaders of the build that ran last (`tools.take_over`): the game finds them by their content, so it converts only what is new. The driver still finishes every pipeline once per build. On an RTX 2080 the first start took 8 minutes instead of 13.
 3. `play.py` makes `play\<name>`, copies the save, writes `settings.ini`, removes your variables and sets its own.
 4. It ties the game to itself with a job of Windows, so that the game ends with the script, however that ends.
 5. The game plays `scene.txt` and writes `scene: score ...` for each part. `play.py` reads the log as it grows, and ends the game after 40 s of silence, three black looks or a problem of the driver.
