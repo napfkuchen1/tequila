@@ -11,7 +11,7 @@ Plays one scene on one build and sums it up. The summary also goes to benchmark/
 Everything else goes to play.py, e.g.: run.py perf-1 --scene short --ini upscaler_mode=performance
 
 --frame-generation 2x   a test of generated frames (2x, 3x or 4x) instead. Compare it only with others of its kind
---mfg-unlocker          with it: loads the MFG Unlocker, without which an RTX 40 stays at 2x. It is in no other test
+--mfg-unlocker          with it: loads the MFG Unlocker, without which an RTX 40 stays at 2x and an RTX 20 or 30 has FSR's frames. It is in no other test
 
 Nothing holds the frames back: no V-Sync, no frame limit below 240, no Reflex, no generated frames. Options that would are refused."""
 import csv, json, os, re, shutil, subprocess, sys, textwrap, time

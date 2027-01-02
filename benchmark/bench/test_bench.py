@@ -84,6 +84,9 @@ class Generated(unittest.TestCase):
             a = ['--frame-generation=3X', '--mfg-unlocker', '--build', 'b']; self.assertEqual(tools.generation(a)[1], 'frame_generation=3x'); self.assertEqual(a, ['--mfg-unlocker', '--build', 'b'])
             for bad in ('', '5x', 'on', '--build'): self.assertIn('2x, 3x or 4x', refused(tools.generation, ['--frame-generation', bad]))
             with mock.patch.object(tools, 'cards', lambda: {}): self.assertIn('frame_generator=fsr', tools.generation(['--frame-generation', '2x'])); self.assertIn('RTX', refused(tools.generation, ['--frame-generation', '2x', '--mfg-unlocker']))
+            with mock.patch.object(tools, 'cards', lambda: {0: ('NVIDIA GeForce RTX 2080', 2100, 8192)}):
+                self.assertIn('frame_generator=fsr', tools.generation(['--frame-generation', '2x'])); self.assertIn('frame_generator=dlss', tools.generation(['--frame-generation', '2x', '--mfg-unlocker']))
+                self.assertIn('2x at most', refused(tools.generation, ['--frame-generation', '3x', '--mfg-unlocker']))
         for kv in (r'LARP_MFG_UNLOCKER=C:\x\MFGUnlocker.dll', 'LARP_XEMFG=1', 'larp_optiscaler_xefg=1'): self.assertIn('--frame-generation', refused(tools.free, [('--set', kv)]))
         self.assertIsNone(refused(tools.free, [('--set', 'LARP_MFG_UNLOCKER=')]))
 

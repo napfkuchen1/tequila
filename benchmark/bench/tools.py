@@ -360,8 +360,11 @@ def generation(a):
     if any(x.split('=')[0] == '--frame-generation' for x in a) or any(kv.split('=')[0].strip().lower().removeprefix('larp_') == 'frame_generation' for _, kv in given_to(a)): sys.exit(f'--frame-generation {much}: frame generation is said a second time. Once is enough')
     if '--mfg-unlocker' in a and not unlocker().is_file(): sys.exit(f'--mfg-unlocker: {unlocker()} is missing. It comes with the ordinary Tequila')
     rtx = any('RTX' in card and not re.search(r'RTX (?:20|30)\d\d(?! .*Ada)|RTX A\d|Quadro|TITAN', card) for card, *_ in cards().values())  # DLSS generates from the RTX 40 on
-    if '--mfg-unlocker' in a and not rtx: sys.exit('--mfg-unlocker is for an RTX 40 or newer')
-    if much != '2x' and not rtx: sys.exit(f'--frame-generation {much}: this card has the generated frames of FSR, which makes 2x at most')
+    new = rtx
+    if '--mfg-unlocker' in a and not rtx:  # an RTX 20 or 30 has DLSS's generated frames only with the library
+        if not any(re.search(r'RTX (?:20|30)\d\d', card) for card, *_ in cards().values()): sys.exit('--mfg-unlocker is for a GeForce RTX')
+        rtx = True
+    if much != '2x' and not new: sys.exit(f'--frame-generation {much}: this card makes 2x at most')
     return ['--ini', f'frame_generation={much}', '--ini', f'frame_generator={"dlss" if rtx else "fsr"}', '--ini', f'reflex={"on" if rtx else "off"}']  # (DLSS generates none without Reflex)
 
 

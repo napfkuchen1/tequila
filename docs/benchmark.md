@@ -539,10 +539,11 @@ FRAME GENERATION 4x with the MFG Unlocker
 |---|---|---|
 | RTX 50 | DLSS | 2x, 3x, 4x |
 | RTX 40 | DLSS | 2x; 3x and 4x with `--mfg-unlocker` |
-| RTX 20 and 30, GTX, AMD, Intel | FSR | 2x |
+| RTX 20 and 30 | FSR, with `--mfg-unlocker` DLSS | 2x |
+| GTX, AMD, Intel | FSR | 2x |
 
 - **Reflex is on here** where DLSS generates the frames, which needs it. The result lists it with that reason.
-- **The MFG Unlocker** is a library that comes with your Tequila. `--mfg-unlocker` loads it, for an RTX 40 or newer and only together with `--frame-generation`. It is in no other test, whatever your launcher says (`useMfgUnlocker`). A run in which it was loaded without having been asked for is `NOT VALID`, also if it came from a `version.dll` beside the program.
+- **The MFG Unlocker** is a library that comes with your Tequila. `--mfg-unlocker` loads it, for a GeForce RTX and only together with `--frame-generation`. It is in no other test, whatever your launcher says (`useMfgUnlocker`). A run in which it was loaded without having been asked for is `NOT VALID`, also if it came from a `version.dll` beside the program.
 - If fewer pictures were shown than asked for, the result says how many, and the run is not compared.
 
 To *see* generated frames, record the screen with [`motion.py --screen`](#the-picture-in-motion).
@@ -685,7 +686,7 @@ Plays one scene on one build and sums it up: `python run.py [NAME] [OPTIONS]`
 | `--no-warm-up` | | | |
 | `--compare` | names of earlier runs | | puts them beside this one |
 | `--frame-generation` | `2x`, `3x`, `4x` | off | see [Frame generation](#frame-generation) |
-| `--mfg-unlocker` | | off | only with `--frame-generation`, and from the RTX 40 on |
+| `--mfg-unlocker` | | off | only with `--frame-generation`, and on a GeForce RTX |
 | `--record` | seconds, up to 600 | | records video of the part `--record-at` names. Needs ffmpeg. The run is not compared |
 | `--record-at` | name of a part | | the part to record |
 | `--menu` | | | the menu of `Start-Benchmark.cmd` |
