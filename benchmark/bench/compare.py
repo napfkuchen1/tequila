@@ -52,7 +52,7 @@ def about(path):
 
 
 def read(path):
-    """part -> (fps, 1 % low), and `overall`: all frames by all seconds, the 1 % low averaged by time"""
+    """part -> (fps, 1% low), and `overall`: all frames by all seconds, the 1% low averaged by time"""
     path = find(path)
     parts = frames.of(path.read_text(encoding="utf-8", errors="replace"), path.parent)
     if not parts:
@@ -108,7 +108,7 @@ def main():
     for note in notes:
         print(f"NOTE: {note}")
     wide = max(map(len, names)) + 2
-    for i, title in enumerate(("FPS", "1 % LOW")):
+    for i, title in enumerate(("FPS", "1% LOW")):
         head = " |".join(f"{f'build {letter}':>{8 * len(build)}}" for letter, build in zip("AB", builds)) if len(builds) == 2 else ""
         print(f"\n{title:{wide}}{head}")
         for name in names:

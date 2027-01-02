@@ -194,7 +194,7 @@ def summary(name, build, scene, text, looked, overlay, asked, fg=None, unlocker=
     if (ran := find(CONSOLE)) and not ran.endswith(tools.PROFILES[tools.profile(profile)[0]]): invalid(name, f'The game ran as {ran}, and the profile {profile} is another console.')
     if holds: invalid(name, f'This run is not what it should be: {"; ".join(holds)}. The fps are not those this PC can do.')
     if fg:
-        say('', f'FRAME GENERATION {fg}{" with the MFG Unlocker" if unlocker else ""}', f'  {"PART":{wide}}{"RENDERED (BASE)":>17}{"GENERATED":>11}{"ON THE SCREEN":>15}',
+        say('', f'FRAME GENERATION {fg}{" with the MFG Unlocker" if unlocker else ""}', f'  {"PART":{wide}}{"BASE FPS":>17}{"GENERATED":>11}{"FG FPS":>15}',
             *(f'  {p[0]:{wide}}{frames.cut(p[4]):>17}{frames.cut(max(0, v - p[4])):>11}{frames.cut(v):>15}   fps' for p in parts if (v := on_screen(text, p[1], p[3], p[4])) is not None),
             '  The game answers to your hands at the base fps. The table of the parts is about these alone.')
         each = [(float(x), int(n)) for x, n in re.findall(r'Streamline showed ([\d.]+) pictures to each of (\d+) frames', text)]; got = sum(x * n for x, n in each) / max(1, sum(n for _, n in each))

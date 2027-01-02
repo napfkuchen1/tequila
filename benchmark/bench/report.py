@@ -20,9 +20,9 @@ import compare, frames, run, system, tools
 # key: (what the table says, unit, decimals, what is better: 1 more, -1 less, 0 neither, the least spread runs of one build are taken to have).
 # That spread is what runs of one build had on an RTX 4070 Ti (the median of 8 groups, 2027-01-02). It keeps two runs that happen to agree from making a difference of nothing.
 # That of P99 stands for P90 and P95 as well, and that of the stutters is one: older runs, of which these were taken, do not say either.
-# fps and 1 % low have none, so that they say the same as compare.py.
+# fps and 1% low have none, so that they say the same as compare.py.
 MEASURES = {  # in groups: rates, times of the frames, the card and the processor for the game, and both for the whole PC
-    'fps': ('fps', '', 1, 1, 0), 'shown': ('fps on the screen, with generated frames', '', 0, 1, 0.9), 'low01': ('0.1 % low, fps', '', 1, 1, 2), 'low': ('1 % low, fps', '', 1, 1, 0),
+    'fps': ('fps', '', 1, 1, 0), 'shown': ('FG FPS, with the generated frames', '', 0, 1, 0.9), 'low01': ('0.1% low, fps', '', 1, 1, 2), 'low': ('1% low, fps', '', 1, 1, 0),
     'p90': ('P90 of the frame times', 'ms', 1, -1, 0.9), 'p95': ('P95 of the frame times', 'ms', 1, -1, 0.9), 'p99': ('P99 of the frame times', 'ms', 1, -1, 0.9), 'longest': ('longest frame', 'ms', 0, -1, 3.7), 'stutters': ('stutters', '', 0, -1, 1),
     'gamebusy': ('The game: graphics card', '%', 0, 0, 0.6), 'gameshare': ('The game: part of all the card did', '%', 0, 0, 0.2), 'vram': ('The game: graphics memory, at most', 'GB', 2, -1, 0.05), 'vrammean': ('The game: graphics memory, mean', 'GB', 2, -1, 0.04),
     'gamecpu': ('The game: processor', '%', 0, 0, 0.2), 'gameram': ('The game: memory in the RAM, at most', 'GB', 1, -1, 0.2), 'game': ('The game: memory reserved, at most', 'GB', 1, -1, 0.06),
@@ -32,7 +32,7 @@ DECIDE = ('fps', 'low', 'shown', 'vram', 'vrammean', 'gameram', 'game', 'perwatt
 ALL = 'overall'
 FRAMES = ('fps', 'shown', 'low01', 'low', 'p90', 'p95', 'p99', 'longest', 'stutters')  # what the table of the frames has; the other measures are the hardware's
 # What the first lines say, whichever measure decides: who saves memory at the same fps did not change nothing.
-SPEED = {'fps': 'fps', 'low': '1 % low', 'shown': 'fps on the screen'}
+SPEED = {'fps': 'fps', 'low': '1% low', 'shown': 'FG FPS'}
 HARDWARE = {'vram': "the game's graphics memory", 'game': "the game's memory", 'gamebusy': "the game's use of the card", 'power': 'power of the card', 'gamecpu': "the game's use of the processor"}
 WHOLE = {'vram': ('cardvram', 'graphics memory (whole PC)'), 'gamebusy': ('busy', 'graphics card (whole PC)'), 'gamecpu': ('cpu', 'processor (whole PC)')}  # in place of what older runs did not ask for
 

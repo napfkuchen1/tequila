@@ -370,7 +370,7 @@ class Report(unittest.TestCase):
         names = [f'{n}-0101-000000-{i}' for n in ('main', 'pr') for i in (1, 2, 3)]; self.assertIn('fps: -10.0 %', self.said(*names[:3], '--', *names[3:], '--title', 'x'))
 
     def test_speed_and_hardware_are_two_answers(self):
-        self.six(50, 50, vram=7000); t = self.said('0101-000000'); self.assertIn('**Result on this PC: no clear difference.**', t); self.assertIn('**Speed:** No clear difference: fps, 1 % low.', t)
+        self.six(50, 50, vram=7000); t = self.said('0101-000000'); self.assertIn('**Result on this PC: no clear difference.**', t); self.assertIn('**Speed:** No clear difference: fps, 1% low.', t)
         self.assertRegex(t, r"\*\*Hardware:\*\* the game's graphics memory -14\.3 % \(6\.81 to 5\.84 GB, better\)\. No clear difference: the game's memory, the game's use of the card, power of the card, the game's use of the processor\."); self.assertIn('**Whole PC** has Windows and every other program', t)
         one = self.said('main-0101-000000-1', '--', 'pr-0101-000000-1'); self.assertIn('Not decided, one run of a side: the game\'s graphics memory -14.3 %', one); self.assertEqual(report.brief('Hardware', report.HARDWARE, lambda k: False, None), '')
 
@@ -433,8 +433,8 @@ class Frames(unittest.TestCase):
     def test_a_stutter_stands_out_from_the_frames_around_it(self):
         self.assertEqual(frames.stutters([10] * 100 + [50] + [10] * 100), 1); self.assertEqual(frames.stutters([50] + [10] * 200 + [50]), 2)
         self.assertEqual(frames.stutters([5] * 50 + [10] + [5] * 50), 0, 'nobody sees 5 ms more'); self.assertEqual(frames.stutters([10] * 100 + [40] * 200), 0, 'slow is no stutter'); self.assertEqual(frames.stutters([20]), 0)
-        random.seed(3); t = [random.choice((9, 10, 11, 30)) for _ in range(500)]
-        def plain(i): lo = min(max(0, i - frames.AROUND), len(t) - 2 * frames.AROUND - 1); near = sorted(t[lo:lo + 2 * frames.AROUND + 1]); return near[len(near) // 2]
+        random.seed(3); t = [random.choice((9, 10, 11, 10, 30)) for _ in range(500)]
+        def plain(i): lo = min(max(0, i - frames.AROUND), len(t) - 2 * frames.AROUND - 1); near = sorted(t[lo:lo + 2 * frames.AROUND + 1]); return near[(len(near) - 1) * 3 // 4]
         self.assertEqual(frames.stutters(t), sum(ms >= 2 * plain(i) and ms >= plain(i) + 8 for i, ms in enumerate(t)))
 
     def test_frames_that_are_not_those_of_the_log_do_not_count(self):
@@ -528,6 +528,17 @@ class Guide(unittest.TestCase):
 
 
 class Columns(unittest.TestCase):
+    def test_a_steady_rhythm_is_no_stutter(self):
+        """Every third frame was counted where long and short ones take turns, and 15 at each end of a part with every second one long."""
+        import frames
+        for rhythm in ([9, 22], [9, 9, 25], [8, 24, 24]): self.assertEqual(frames.stutters(rhythm * 400), 0, rhythm)
+        self.assertEqual(frames.stutters([10] * 300 + [60] * 5 + [10] * 300), 5); self.assertEqual(frames.stutters([60] + [10] * 300 + [40]), 2)
+
+    def test_no_cell_of_a_number_breaks_in_two(self):
+        """A page breaks a narrow column at an ordinary space: `24.5 ms` stood in two lines, and `0.1 % low` in three."""
+        import share
+        self.assertEqual([share.whole(t) for t in ('0.1% low', '24.5 ms')], ['0.1%\u00a0low', '24.5\u00a0ms'])
+
     def test_what_belongs_together_stands_together(self):
         """The rates, the times of the frames, the card with its memory, the processor and the memory; the report has them in the same order."""
         import report, share

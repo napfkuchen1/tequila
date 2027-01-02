@@ -1,13 +1,13 @@
 """share.py [RUN ...] [--copy] [--out FILE]: results as Markdown, for a pull request, an issue or a chat. Without a name: the newest run that counts.
 
-One run: a table of its parts. Several runs of one scene: a row for each, and only the settings they differ in are in the table.
+One run: a table of its parts. Several runs of one scene (`base-1 quality-1`, or `quality-*`): a row for each, and only the settings they differ in are in the table.
 What was the same all along stands once below it, as a record: the PC, the versions, the settings, the date in GMT.
 
 --copy       puts it into the clipboard as well
 --out FILE   writes it to a file as well (run.py does so for every run: benchmark/run/NAME.md)
 Examples: python share.py --copy
           python share.py base-1 quality-1 --out both.md"""
-import argparse, json, re, subprocess, sys
+import argparse, fnmatch, json, re, subprocess, sys
 from datetime import datetime, timezone
 from pathlib import Path
 import compare, frames, report, run, tools
@@ -45,14 +45,14 @@ def rays(text, settings, chosen):
     return f'on ({settings.get("ray_tracing") or chosen.get("LARP_RAY_TRACING") or "hardware"})' if re.search(r'structures: [1-9]\d* built', text) else '?'
 
 
-def facts(name):
-    """{what: value} of a run: everything that has to be known to play it again or to understand it."""
+def facts(name, by_log=False):
+    """{what: value} of a run: everything that has to be known to play it again or to understand it. `by_log`: processor and memory as the game's log names them, which every run has."""
     log = compare.find(name); text = log.read_text(encoding='utf-8', errors='replace'); known = compare.about(name); config = report.config(name); pc = config.get('pc', {}); settings = asked(text); chosen = variables(config); up = tools.upscaler(text); v = report.version(name)
     find = lambda p: (m := re.search(p, text)) and m[1].strip(); rr = run.asks(settings); card = find(r'(?m)^native +(.+?), driver')
     fg = settings.get('frame_generation', 'off'); mine = ', '.join(f'{k}={x}' for k, x in chosen.items()) or 'none'
     given = {k: last(v) for kv in config.get('ini', []) for k, _, v in [kv.partition('=')]}; shown = {'upscaler', 'upscaler_mode', 'ray_reconstruction', 'ray_tracing', 'motion_blur', *tools.FREE_INI, 'frame_generator'} | set(tools.profile(known['profile'])[1] if known['profile'] in tools.PROFILES and known['profile'] != 'series-s' else ())
     return {'Played (GMT)': played(text), 'Scene': known['scene'] or '?', 'Tequila': v['version'], 'Build': v['label'], 'Commit of the build': v['built'][:9] or None,
-            'Graphics card': card or '?', 'Graphics driver': known['driver'] or '?', 'Processor': pc.get('processor') or find(r'the PC: (.+?), [0-9]+ threads') or '?', 'Memory (RAM)': pc.get('memory') or find(r'; ([0-9.]+ GiB) of memory') or '?', 'Windows': f'{pc["windows"]} (build {pc["build"]})' if pc.get('windows') else None,
+            'Graphics card': card or '?', 'Graphics driver': known['driver'] or '?', 'Processor': not by_log and pc.get('processor') or find(r'the PC: (.+?), [0-9]+ threads') or '?', 'Memory (RAM)': not by_log and pc.get('memory') or find(r'; ([0-9.]+ GiB) of memory') or '?', 'Windows': f'{pc["windows"]} (build {pc["build"]})' if pc.get('windows') else None,
             'Resolution': up['output'] or '?', 'Screen': up['screen'], 'Upscaler': up['line'], 'DLSS preset': (up['preset'] or '?') + (' (of Ray Reconstruction)' if up['rays'] else '') if up['name'] == 'DLSS' else f'none ({up["name"].upper() if up["name"] == "fsr" else up["name"]})',
             'Ray tracing': rays(text, settings, chosen), 'Ray Reconstruction': ('on' if up['rays'] else 'asked for, but not at work') if rr else 'off', 'Frame generation': fg + (' with the MFG Unlocker' if tools.UNLOCKED.search(text) else ''), 'Motion blur': settings.get('motion_blur', '?'),
             'V-Sync, frame limit, Reflex': known['limiter'] if not known['limiter'].startswith(('none', 'frame generation')) else 'off' if settings.get('reflex', 'off') == 'off' else f'off, Reflex {settings["reflex"]} (generated frames need it)', 'Profile': tools.PROFILES.get(known['profile'], '?'), 'Display over the picture': known['display'] or '?', 'LARP_ variables': mine,
@@ -69,29 +69,35 @@ def values(name):
 
 
 # What belongs together stands together: the rates, the times of the frames, the graphics card with its memory, the processor and the memory of the PC.
-COLUMNS = (('fps', 'FPS', frames.cut), ('shown', 'FPS on the screen', frames.cut), ('low01', '0.1 % low', frames.cut), ('low', '1 % low', frames.cut), ('p90', 'P90', '{:.1f} ms'), ('p95', 'P95', '{:.1f} ms'), ('p99', 'P99', '{:.1f} ms'), ('longest', 'Longest frame', '{:.1f} ms'), ('stutters', 'Stutters', '{}'),
+COLUMNS = (('fps', 'FPS', frames.cut), ('shown', 'FG FPS', frames.cut), ('low01', '0.1% low', frames.cut), ('low', '1% low', frames.cut), ('p90', 'P90', '{:.1f} ms'), ('p95', 'P95', '{:.1f} ms'), ('p99', 'P99', '{:.1f} ms'), ('longest', 'Longest', '{:.1f} ms'), ('stutters', 'Stutters', '{}'),
            ('gpu', 'GPU', '{:.0f} %'), ('vram', 'VRAM', '{:.1f} GB'), ('cpu', 'CPU', '{:.0f} %'), ('ram', 'RAM', '{:.1f} GB'))
+
+
+def whole(v): return v.replace(' ', '\u00a0')  # a column that gets narrow breaks at every ordinary space, also between a number and its unit
 
 
 def lines(names):
     """The Markdown of these runs."""
     if twice := sorted({n for n in names if names.count(n) > 1}): sys.exit(f'The same run twice: {", ".join(twice)}')
-    of = {n: facts(n) for n in names}; got = {n: values(n) for n in names}; first = of[names[0]]; many = len(names) > 1
+    by_log = not all(report.config(n).get('pc') for n in names)  # named in two ways, one PC would look like two
+    of = {n: facts(n, by_log) for n in names}; got = {n: values(n) for n in names}; first = of[names[0]]; many = len(names) > 1
     if len({f['Scene'] for f in of.values()}) > 1: sys.exit('The runs are of different scenes')
     parts = [p['name'] for p in got[names[0]]]
     if any([p['name'] for p in g] != parts for g in got.values()): sys.exit('The runs measured different parts')
     columns = [c for c in COLUMNS if any(p[c[0]] is not None for g in got.values() for p in g)]; generated = any(c[0] == 'shown' for c in columns)
+    counted = [p['stutters'] for g in got.values() for p in g]; calm = not any(counted) and None not in counted  # a column of zeros says less than a sentence
+    if calm: columns = [c for c in columns if c[0] != 'stutters']
     for n, g in got.items():
-        if generated and of[n]['Frame generation'] == 'off': [p.update(shown=p['fps']) for p in g]  # nothing is made between its frames
-    head = [('FPS rendered (base)' if k == 'fps' and generated else t) for k, t, _ in columns]; form = lambda how, v: '?' if v is None else how(v) if callable(how) else how.format(v); row = lambda p: [form(how, p[k]) for k, _, how in columns]
+        if generated and of[n]['Frame generation'] == 'off': [p.update(shown='off') for p in g]
+    head = [whole('Base FPS' if k == 'fps' and generated else t) for k, t, _ in columns]; form = lambda how, v: '?' if v is None else v if v == 'off' else how(v) if callable(how) else how.format(v); row = lambda p: [whole(form(how, p[k])) for k, _, how in columns]
     dates = sorted(f.pop('Played (GMT)') for f in of.values()); differ = [k for k in first if len({f[k] for f in of.values()}) > 1]
     sheet = lambda head, body, words: [l if i != 1 else '|' + '---|' * words + '---:|' * (len(head) - words) for i, l in enumerate(report.rows(head, body))]  # words to the left, numbers to the right
     o = [f'### Tequila benchmark: {cell(first["Scene"])}', '']
     if many:
         o += [*sheet(['Run', *differ, *head], [[n, *(of[n][k] or '?' for k in differ), *row(got[n][-1])] for n in names], 1 + len(differ)), '', '**Part by part**', '', *sheet(['Part', 'Run', *head], [[p, n, *row(got[n][i])] for i, p in enumerate(parts[:-1]) for n in names], 2)]
     else: o += report.rows(['Part', *head], [[(f'**{p["name"]}**' if p['name'] == 'overall' else p['name']), *row(p)] for p in got[names[0]]])
-    o += ['', 'FPS are ' + ('those the game renders; the ones on the screen have the generated frames with them' if generated else 'frames the game rendered, without generated ones') + '. P90, P95 and P99: so many of 100 frames took no longer.'
-          + (f' A stutter is a frame of at least {frames.TWICE} times the usual time around it, and {frames.MORE} ms more.' if any(c[0] == 'stutters' for c in columns) else '') + (' GPU, VRAM, CPU and RAM are what the game used by itself, as Windows counts it.' if any(c[0] in ('gpu', 'cpu', 'vram', 'ram') for c in columns) else '')]
+    o += ['', ('Base FPS are the frames the game renders. FG FPS are with frame generation: those and the generated ones.' if generated else 'FPS are frames the game rendered, without generated ones.') + ' P90, P95 and P99: so many of 100 frames took no longer.'
+          + (f' {"No frame stuttered: none took" if calm else "A stutter is a frame that took"} at least {frames.TWICE} times the usual time around it, and {frames.MORE} ms more.' if calm or any(c[0] == 'stutters' for c in columns) else '') + (' GPU, VRAM, CPU and RAM are what the game used by itself, as Windows counts it.' if any(c[0] in ('gpu', 'cpu', 'vram', 'ram') for c in columns) else '')]
     where = [(p, w) for p in parts[:-1] if (w := place(first['Scene'], p))]
     o += ['', '**Record**' + (' (the same in all runs)' if many else ''), '', '| | |', '|---|---|', *([] if many else [f'| Run | {cell(names[0])} |']), f'| Played (GMT) | {" to ".join(dict.fromkeys((dates[0], dates[-1])))} |', *(l for k, v in first.items() if v and k not in differ for l in (f'| {k} | {cell(v)} |', *((f'| Place: {p} | {w} |' for p, w in where) if k == 'Scene' else ())))]
     warned = [(n, re.sub(r' \([^()]*\.exe[^()]*\)', '', w)) for n in names for w in told(n)]  # (which programs somebody has open is nobody's business)
@@ -109,12 +115,29 @@ def told(name):
     return [re.sub(r'(?<!\w)[A-Za-z]:[\\/]+[^\s,;"]+', lambda m: last(m[0].rstrip(':.')), w) for w in warned]
 
 
+def counts(folder):
+    """Whether a run ended well and is still said to."""
+    try: return bool(json.loads((folder/'result.json').read_text(encoding='utf-8')).get('valid')) and not (folder/'invalid').exists()
+    except (OSError, ValueError): return False
+
+
+def chosen(given):
+    """The names of the runs somebody asked for: also by a file of benchmark/run, in other capitals, or as `quality-*`, which Windows does not resolve."""
+    there = {d.name.lower(): d.name for d in (tools.DATA/'play').glob('*')}; out = []
+    for n in map(str.strip, given):
+        if re.search(r'[*?]', n):
+            found = sorted(d for low, d in there.items() if fnmatch.fnmatchcase(low, n.lower()) and counts(tools.DATA/'play'/d)); out += [d for d in found if d not in out]
+            if not found: sys.exit(f'No run that counts is called {n}')
+            continue
+        if Path(n).suffix in ('.log', '.md') and n.lower() not in there: n = Path(n).stem
+        out.append(there.get(n.lower(), n))
+    return out
+
+
 def newest():
     """The name of the last run that counts."""
     for d in sorted((d for d in (tools.DATA/'play').glob('*') if (d/'result.json').is_file()), key=lambda d: (d/'result.json').stat().st_mtime, reverse=True):
-        try:
-            if json.loads((d/'result.json').read_text(encoding='utf-8')).get('valid') and not (d/'invalid').exists(): return d.name
-        except (OSError, ValueError): pass
+        if counts(d): return d.name
     sys.exit('There is no run that counts yet')
 
 
@@ -126,7 +149,10 @@ def copy(text):
 
 def main():
     p = argparse.ArgumentParser(allow_abbrev=False, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument('runs', nargs='*'); p.add_argument('--copy', action='store_true'); p.add_argument('--out')
-    a = p.parse_args(); names = [Path(n).stem if Path(n).is_file() and Path(n).suffix in ('.log', '.md') else n for n in a.runs] or [newest()]; text = '\n'.join(lines(names)) + '\n'; print(text, end='')
+    if sys.stdout.encoding.lower() not in ('utf-8', 'utf8'): sys.stdout.reconfigure(encoding='ascii', errors='xmlcharrefreplace')  # into a file or a pipe Windows mixes up two code pages; `&#160;` is the same in Markdown
+    a = p.parse_args(); names = chosen(a.runs) or [newest()]
+    if a.out and Path(a.out).is_file() and (old := Path(a.out).read_bytes()) and b'### Tequila benchmark' not in old[:40]: sys.exit(f'--out {a.out}: there is another file already, and it is not such a result. Nothing was written')
+    text = '\n'.join(lines(names)) + '\n'; print(text, end='')
     bad = report.unfit(text); note = lambda s: print(s, file=sys.stderr)
     if bad: note('\nLook at this before you publish it: ' + '; '.join(f'line {n}, {what}' for n, what in bad))
     if a.out:

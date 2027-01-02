@@ -325,7 +325,7 @@ What it says: in `sunset-drive` the card is 99 % busy, so a faster card or less 
 | **1% LOW** | fps during the slowest 1 % of frames. The closer to FPS, the smoother. Under OVERALL it is the mean of the parts by their length |
 | **P90**, **P95**, **P99** | of 100 frames 90, 95 or 99 took no longer than this. Under OVERALL they are of all frames of the run |
 | **LONGEST** | the worst single hitch |
-| **STUTTERS** | how many frames took at least twice as long as usual among the 60 around them, and 8 ms more. A part that is slow all the time has none: that is what FPS says |
+| **STUTTERS** | how many frames took at least twice as long as usual, and 8 ms more. Usual is what three of four of the 60 frames around it did not exceed, so a steady rhythm of short and long frames is none. A part that is slow all the time has none: that is what FPS says. Mostly 0, as the warm-up takes those of new shaders. The Markdown has the column only if something stuttered |
 | **CARD BUSY** | near 100 %: the graphics card sets the pace. Well below: the processor does. It is that of the whole card, from `nvidia-smi` |
 | **Game alone** | what the game itself used, see [The game and the whole PC](#the-game-and-the-whole-pc) |
 | **Whole PC** | the same with Windows and every other program, and how much was taken before the game was there |
@@ -348,8 +348,9 @@ Fps are cut after one decimal, not rounded: 59.97 is 59.9.
 | with the run | `python run.py my-run --copy` |
 | later, the newest run | `python share.py --copy`, or `6` in the menu of `Start-Benchmark.cmd` |
 | several runs in one table | `python share.py base-1 quality-1 --copy`. A setting is in the table only if the runs differ in it |
+| all runs of a name | `python share.py "quality-*"` takes those that count |
 
-The columns stand in groups: the settings that differ, the rates (FPS, 0.1 % low, 1 % low), the times of the frames (P90 to stutters), the graphics card with its memory, the processor and the memory of the PC.
+The columns stand in groups: the settings that differ, the rates (FPS, 0.1% low, 1% low; with frame generation Base FPS and FG FPS, which says `off` for a run without it), the times of the frames (P90 to stutters), the graphics card with its memory, the processor and the memory of the PC.
 
 ### The game and the whole PC
 
@@ -588,12 +589,12 @@ The result then keeps three numbers apart. A real one, 2x on an RTX 4070 Ti:
 
 ```text
 FRAME GENERATION 2x
-  PART            RENDERED (BASE)  GENERATED  ON THE SCREEN
+  PART                   BASE FPS  GENERATED         FG FPS
   city-walk                  40.9       40.9           81.8   fps
   sunset-drive               58.6       58.6          117.3   fps
 ```
 
-`RENDERED (BASE)` is what the game itself made. `BASE FPS` in the table of the parts, the lows, the percentiles, the stutters and `compare.py` are about these alone, and the game answers to your hands at this rate. `ON THE SCREEN` is with the generated ones: the base by the number of pictures Streamline showed to each frame.
+`BASE FPS` is what the game itself made. The table of the parts, the lows, the percentiles, the stutters and `compare.py` are about these alone, and the game answers to your hands at this rate. `FG FPS` is with frame generation, so with the generated ones too: the base by the number of pictures Streamline showed to each frame.
 
 | Card | Generator | Possible |
 |---|---|---|
@@ -816,7 +817,7 @@ What two versions or settings did with the hardware, as text for a pull request:
 
 The first lines give two answers, whichever measure decides:
 
-- **Speed**: fps, 1 % low, and with generated frames the fps on the screen.
+- **Speed**: fps, 1% low, and with generated frames FG FPS.
 - **Hardware**: the game's graphics memory, its memory, its use of the card and the processor, and the power of the card. What differs has its values, the rest is named as `No clear difference`.
 
 The rows that begin with `The game` are of the game alone, those with `Whole PC` have Windows and every other program in them, see [The game and the whole PC](#the-game-and-the-whole-pc). Where runs are too old to know the game alone, the report says so and takes the whole PC.
@@ -832,8 +833,8 @@ The rows that begin with `The game` are of the game alone, those with `Whole PC`
 
 | `--primary` | Is | Better |
 |---|---|---|
-| `fps`, `low` | the rendered frames, and their 1 % low | more |
-| `shown` | fps on the screen, only with `--frame-generation` | more |
+| `fps`, `low` | the rendered frames, and their 1% low | more |
+| `shown` | FG FPS, with the generated frames; only with `--frame-generation` | more |
 | `vram`, `vrammean` | graphics memory of the game, at most and on average | less |
 | `gameram`, `game` | memory of the game, at most: in the RAM, and reserved | less |
 | `cardvram` | graphics memory of the whole card, for runs too old to know that of the game | less |
@@ -1241,7 +1242,7 @@ What was tried, and how. *Real*: in the game. *Simulated*: the real scripts with
 
 ### Scenarios by area
 
-The simulated scenarios, 387 in all, every one passed on 2027-01-02. The list of the first ones is in [the pull request they were made for](https://github.com/napfkuchen1/tequila/pull/1).
+The simulated scenarios, 441 in all, every one passed on 2027-01-02. The list of the first ones is in [the pull request they were made for](https://github.com/napfkuchen1/tequila/pull/1).
 
 | Area | Scenarios | Among them |
 |---|---|---|
@@ -1252,8 +1253,10 @@ The simulated scenarios, 387 in all, every one passed on 2027-01-02. The list of
 | the game | 27 | crashes, hangs, lost scenes, missing vehicles, Ctrl+C |
 | profiles and upscalers | 25 | the four profiles, also on cards that cannot do all of them, sizes, presets, Ray Reconstruction put aside |
 | comparing | 17 | equal versions, small gains, runs that do not belong together |
-| the result, its record and its Markdown | 55 | broken or missing files of frames, older runs, a path, a key or a name in a value, the clipboard refused, rays and presets by what the log says |
+| the result, its record and its Markdown | 56 | broken or missing files of frames, older runs, a path, a key or a name in a value, the clipboard refused, rays and presets by what the log says |
 | crossings | 96 | every upscaler with and without rays, Ray Reconstruction, generated frames and motion blur, at two sizes |
+| the tables in the hands of people | 25 | the same run twice in other capitals, `quality-*`, a file that must not be written over, frames in a steady rhythm, files of frames in other formats, twelve runs, `>` in PowerShell and cmd |
+| pairs | 28 | every kind of run beside every other: with and without generated frames, with and without stutters, older builds, rays off |
 | the warm-up | 12 | new build, new profile, a crash in it, shaders that are always late |
 | scenes and the picture in motion | 7 | names that are taken, no pictures, mistyped options |
 

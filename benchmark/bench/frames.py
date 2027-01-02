@@ -16,11 +16,12 @@ def cut(v, digits=1):
 
 
 def stutters(times):
-    """How many frames took far longer than those around them. Slow all the time is no stutter, that is what the fps say."""
+    """How many frames took far longer than those around them. Slow all the time is no stutter, that is what the fps say.
+    What three of four frames around did not exceed is usual: where every second or third one is long, in a steady rhythm, that is the rhythm and not hundreds of stutters."""
     n = len(times); wide = min(n, 2 * AROUND + 1); near = sorted(times[:wide]); at = 0; count = 0
     for i, ms in enumerate(times):
         while at < min(i - AROUND, n - wide): near.pop(bisect.bisect_left(near, times[at])); bisect.insort(near, times[at + wide]); at += 1
-        usual = near[len(near) // 2]; count += ms >= TWICE * usual and ms >= usual + MORE
+        usual = near[(len(near) - 1) * 3 // 4]; count += ms >= TWICE * usual and ms >= usual + MORE
     return count
 
 
