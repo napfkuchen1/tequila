@@ -55,6 +55,11 @@ def made(tree, c, text, *parents):
 def extended(c):
     """Commit c with the scenes on top, if it is from before they were there. Only in the git database, no checkout. Same input, same commit."""
     if has(c, LAST): return c, 'its own scenes'
+    # As they are now, with everything corrected in them since, where nothing else comes along: c has all of main that is in this source.
+    now = git('log', '--first-parent', '-1', '--format=%H', 'HEAD', '--', 'native', 'crates'); base = main and run('merge-base', now, main).stdout.strip()
+    if base and not has(base, LAST) and run('merge-base', '--is-ancestor', base, c).returncode == 0:
+        r = run('merge-tree', '--write-tree', '--name-only', '--no-messages', c, now)
+        if not r.returncode: return made(r.stdout.split()[0], c, f'{c[:9]} with the scenes of {now[:9]}', c), f'scenes of {now[:9]}'
     last = brought(LAST); first = git('rev-parse', (last if has(c, FLIGHT) else brought(FLIGHT)) + '^1')
     r = run('merge-tree', '--write-tree', '--name-only', '--no-messages', f'--merge-base={first}', c, last)
     if r.returncode: sys.exit(f'{c[:9]}: changes the same places as the scenes do, needs merging by hand:\n' + '\n'.join(sorted(set(r.stdout.split()[1:]))))

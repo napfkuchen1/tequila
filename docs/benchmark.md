@@ -403,7 +403,9 @@ Give the lower one first: it is the base. Against `main` the result would be tha
 python versions.py v1.1.0 HEAD
 ```
 
-The scenes fit into v1.1.0-rc1 and v1.1.0. They do not fit into v1.0.0, v1.0.1-rc2 and the candidates of 1.2.0, where the code around them differs; the script says so and names the files.
+The scenes fit into v1.1.0-rc1 and v1.1.0. They also fit into v1.2.0-rc2, by the code: it was not built or played with them. They do not fit into v1.0.0, v1.0.1-rc2 and 2.0.0-rc1, where the code around them differs; the script says so and names the files.
+
+A version that has all of `main` that is in your checkout gets the scenes as they are now, with everything corrected in them since. An older one gets them as they first were.
 
 ### 7. DLSS, FSR and XeSS
 
@@ -504,10 +506,15 @@ Between two equal versions chance still looks like a difference in about one lin
 
 ### What to put into a pull request
 
-- the output of `versions.py` or `compare.py` for `overall`, with its `+/-` and the number of runs;
-- scene, profile, graphics card, processor and driver;
-- the two commits;
+- the output of [`report.py`](#reportpy) for your series: versions, settings, frames, use of the hardware, and the PC;
+- whether the change acted, by the game's log, and whether the picture is the same;
 - what you did not test.
+
+```powershell
+python report.py --check ..\run\report-0101-213455-pr550.md
+```
+
+`series.py` and `versions.py` save that report at their end and name the file. `0101-213455` is the time of the series. This command looks for what should not be published, such as paths and names.
 
 ### What cannot be compared
 
@@ -544,6 +551,7 @@ FRAME GENERATION 4x with the MFG Unlocker
 
 - **Reflex is on here** where DLSS generates the frames, which needs it. The result lists it with that reason.
 - **The MFG Unlocker** is a library that comes with your Tequila. `--mfg-unlocker` loads it, for a GeForce RTX and only together with `--frame-generation`. It is in no other test, whatever your launcher says (`useMfgUnlocker`). A run in which it was loaded without having been asked for is `NOT VALID`, also if it came from a `version.dll` beside the program.
+- **Its menu stays closed.** The unlocker opens it over the game at the first start of every new build, unless its settings say otherwise. The benchmark writes those settings (`RTX40MFG-UI.ini` in the build's `native` folder) before each run, so nothing you choose in the menu is in the next one. If the menu was opened all the same, for example with Backspace, the result says so and the run is not compared.
 - If fewer pictures were shown than asked for, the result says how many, and the run is not compared.
 
 To *see* generated frames, record the screen with [`motion.py --screen`](#the-picture-in-motion).
@@ -742,6 +750,44 @@ Builds what is missing and measures versions in turn: `python versions.py A B [C
 
 `python compare.py RUN ... [-- RUN ...]`. No options. A run is its name, or its file in `run`. With one group it shows how much the runs differ, with two whether B is faster than A.
 
+### report.py
+
+What two versions or settings did with the hardware, as text for a pull request: `python report.py SERIES`, or `python report.py RUN ... -- RUN ...`. Every number comes from the files of the runs. Runs that do not count are refused, and those a series threw away are named.
+
+`series.py` and `versions.py` do this by themselves at the end, with `fps` as the measure and with `--pc`: they print the first lines and save the rest. Use the command for another measure, a heading of your own, or older series.
+
+The first lines give two answers, whichever measure decides:
+
+- **Speed**: fps, 1 % low, and with generated frames the fps on the screen.
+- **Hardware**: graphics memory, the game's memory, how busy the card and the processor are, and the power. What differs has its values, the rest is named as `No clear difference`.
+
+Graphics memory is that of the whole card, with what Windows and other programs hold.
+
+| Option | Values | Without it |
+|---|---|---|
+| `--primary` | the measure that decides, see below. One part of the scene: `fps:city-walk` | `fps` |
+| `--of` | the variant to compare with the first, if the series has more than two | |
+| `--title` | the heading | the names of the two sides |
+| `--pc` | adds the table of `system.py` | |
+| `--out` | a file to write it to as well | |
+| `--check` | a finished report. Names every line with a path, a name of this PC or its user, a key, a serial number, another program, or a place nobody filled in | |
+
+| `--primary` | Is | Better |
+|---|---|---|
+| `fps`, `low` | the rendered frames, and their 1 % low | more |
+| `shown` | fps on the screen, only with `--frame-generation` | more |
+| `vram`, `vrammean` | graphics memory, at most and on average | less |
+| `game` | memory of the game, at most | less |
+| `perwatt` | fps for 100 W of the card | more |
+
+Choose it **before** the runs, for what the change is about. The table has more than 20 lines, and by chance alone about one in 20 looks like a difference. Use of the card and the processor, clock, power, temperature, the longest frame and the memory of the whole PC are shown as well, but do not decide: they are neither good nor bad by themselves, or too much chance.
+
+`+/-` is that of `compare.py`. For the hardware it is never less than what runs of one build differed by on the PC the benchmark was tested on, so that two runs that happen to agree do not make a difference of nothing.
+
+### system.py
+
+`python system.py` prints the PC as a table: graphics card, driver, VBIOS, power limit, PCI Express, Resizable BAR, processor, memory with its speed, Windows, power plan, mainboard, disk and screen. `--json` is for programs. It only looks, needs no administrator, and never prints names of the PC or its user, serial numbers or paths. What it cannot find out is `not available`. For a card that is not from NVIDIA that is everything except its name and driver.
+
 ### motion.py
 
 `python motion.py NAME [OPTIONS] "A: OPTIONS" "B: OPTIONS" ...`, with `--windy`, `--night`, `--screen` and `--again`. See [The picture in motion](#the-picture-in-motion). The options of a variant are `--build`, `--profile`, `--resolution`, `--ini`, `--set`, `--frame-generation` and `--mfg-unlocker`.
@@ -870,7 +916,8 @@ In the clone, `benchmark\`:
 | `Start-Benchmark.cmd` | menu and start |
 | `benchmark.ini` | settings of this PC, optional |
 | `run\<name>.log` | the result of a run |
-| `run\series-<time>.log` | the result of a series |
+| `run\series-<time>.log` | the result of a series. `report.py` reads it |
+| `run\report-<time>-<name>.md` | the same with the use of the hardware, the versions and the PC, ready for a pull request |
 | `run\motion-<name>.log`, `.txt`, `-<stop>.jpg` | the result of `motion.py` |
 | `bench\scenes\`, `bench\recordings\` | scenes; the known roads and your own recordings |
 | `bench\settings\` | the settings every run starts with |
@@ -892,6 +939,7 @@ In `play\<name>\`:
 | `outer.log` | the game's log. Every number of the result comes from here, or from the next three files |
 | `gpu.csv` | once a second from `nvidia-smi`: time, memory, load, clock, memory clock, temperature, power, what limits the clock, PCIe generation, index of the card |
 | `hw.csv` | once a second: load of the processor and of its busiest thread, memory, memory of the game |
+| `unlocker.log` | only with `--mfg-unlocker`: the unlocker's own log. `opens=` in it counts how often its menu was opened |
 | `others.csv` | once a second: what other programs took from the processor, and which one most |
 | `pm.csv`, `ab.csv` | from PresentMon and MSI Afterburner, if they are there |
 | `shots\` | the pictures |
@@ -923,7 +971,9 @@ In `play\<name>\`:
 | `warm_up`, `waited_for_shaders` | how the run was warmed; milliseconds waited, and drawings left out |
 | `crashed` | the attempts before this one |
 
-Exit codes, for scripts of your own:
+`report.py` ends with 0 if it wrote a report, and with 1 if it refused the runs or `--check` found something.
+
+Exit codes of the others, for scripts of your own:
 
 | Code | `run.py` | `series.py`, `versions.py` | `compare.py` |
 |---|---|---|---|
@@ -1054,21 +1104,21 @@ Look for the words of the message. `...` stands for what differs.
 
 ## Known problems
 
-Seen on one PC (RTX 4070 Ti, i9-13900K, Windows 11, `main` at `156812b6`, 2027-01-01) in 59 runs.
+Seen on one PC (RTX 4070 Ti, i9-13900K, Windows 11, `main` at `156812b6`, 2027-01-01) in 59 runs, if nothing else is said.
 
-**Long stops after its first part.** The game does not make the car of the player after the 119 vehicles of its `city-walk`: in 0 of 5 tries. After the 97 of Short it came in 50 of 50. Before the update to v1.1.0, all 11 parts of Long ran on another PC (RTX 2080). What decides it is not known; a limit of the game is likely, but not proven. Medium has 104 vehicles there and was not tried. Until it is solved, use Short, or Medium if it runs on your PC.
+**Long stopped after its first part on this PC.** The game did not make the car of the player after the 119 vehicles of its `city-walk`: in 0 of 5 tries. After the 97 of Short it came in 50 of 50. On another PC (RTX 2080, Ryzen 7 9800X3D) it came at the first try every time with the same version: 4 of 4 in Long (two of them with one vehicle less), 2 of 2 in Medium. What decides it is not known. If the car does not come now, one vehicle of the traffic makes way and the car is made again, up to three times in all. That was tested with a build in which the first try was made to fail, not yet on the PC that had the problem. `outer.log` says `spawned beside ... others`, or `the vehicle did not come`, with the number of vehicles: please add yours if it happens to you.
 
 **The game crashes now and then**, in 6 of the 59 runs, never with a problem of the driver. The run is repeated by itself. The place is in `outer.log`:
 
 | Place | Times | What is known |
 |---|---|---|
-| `tequila.exe+0x510c644` | 4 | just after the traffic of `sunset-drive` appears. [Pull request 552](https://github.com/recompdev/tequila/pull/552) is about this crash |
+| `tequila.exe+0x510c644` | 4 | just after the traffic of `sunset-drive` appears. The fix of [pull request 552](https://github.com/recompdev/tequila/pull/552) is in these scenes now |
 | `tequila.exe+0x26ea7a` | 1 | the place `engine/wheelguard.rs` is for, with the guard on |
 | `tequila.exe+0x13b42cf` | 1 | nothing yet |
 
 **Some vehicles do not appear.** Now and then the game does not make a few of them, and waiting for them takes up to some minutes, which are not measured. The result says how many are missing.
 
-**Not every version can be measured.** The scenes fit into v1.1.0-rc1, v1.1.0 and what is based on them, but not into v1.0.0, v1.0.1-rc2 and the candidates of 1.2.0.
+**Not every version can be measured.** The scenes fit into v1.1.0-rc1, v1.1.0 and what is based on them, and into v1.2.0-rc2, but not into v1.0.0, v1.0.1-rc2 and 2.0.0-rc1.
 
 ## Scenario matrix
 
@@ -1079,7 +1129,7 @@ What was tried, and how. *Real*: in the game. *Simulated*: the real scripts with
 | | Runs | Generated frames | `motion.py` |
 |---|---|---|---|
 | RTX 4070 Ti, i9-13900K, 3440x1440 | real: Short | real: 2x to 4x | real |
-| RTX 2080, Ryzen 7 9800X3D, 2560x1440 | real: Short and Long, with the scripts as they first were | real: 2x | not tried |
+| RTX 2080, Ryzen 7 9800X3D, 2560x1440 | real: Short, Medium and Long played to the end. No fps measured with the scripts as they are now | real: 2x, also with the MFG Unlocker | not tried |
 | RTX 3080 | simulated | simulated: FSR, 2x | not tried |
 | RTX 50 | not tried | only which generator it gets | not tried |
 | GTX, and cards without `nvidia-smi` (AMD, Intel) | simulated | not tried | not tried |
@@ -1104,7 +1154,7 @@ What was tried, and how. *Real*: in the game. *Simulated*: the real scripts with
 
 ### Scenarios by area
 
-The simulated scenarios, 233 in all, every one passed on 2027-01-01. The list with each of them is in [the pull request they were made for](https://github.com/napfkuchen1/tequila/pull/1).
+The simulated scenarios, 236 in all, every one passed on 2027-01-02. The list with each of them is in [the pull request they were made for](https://github.com/napfkuchen1/tequila/pull/1).
 
 | Area | Scenarios | Among them |
 |---|---|---|
@@ -1143,6 +1193,7 @@ motion.py ──> play.py                 scenes.py, parts.py ──> scene.txt
 | `play.py` | one start of the game: folder, settings, variables, samples, and when to end it |
 | `series.py`, `versions.py` | the order of runs; what has to be built |
 | `compare.py` | the statistics |
+| `report.py`, `system.py` | a comparison with the use of the hardware, and the PC, as text for a pull request |
 | `motion.py` | pictures of a moving camera |
 | `hw.py`, `ab.py` | samples of processor, memory, other programs and Afterburner |
 | `scenes.py`, `parts.py`, `make_ride.py` | make scenes from recipes and recordings |
@@ -1175,6 +1226,7 @@ Change the script, this document and a test together. `test_bench.py` fails if a
 | a console profile | `PROFILES` and `profile()` in `tools.py`. The settings are read from `launcher\src-tauri\src\settings.rs`, so that both always agree |
 | a warning | `summary()` in `run.py`: `warn` if the run may still be compared, `never` if not |
 | a reason for `NOT VALID` | `held_back()` for limits, `invalid()` for the rest |
+| a line of a report | `MEASURES` in `report.py`, with what is better and how much runs of one build differ. `DECIDE` if it may be the one that decides |
 | a scene | [Scenes](#scenes). Short, Medium and Long stay as they are, or every older result loses its meaning |
 
 To try a change without the game, run the [tests](#tests) and call the script with a build that does not exist, or `versions.py` with `--plan`.
@@ -1198,6 +1250,8 @@ python -m unittest
 ```
 
 Takes seconds, and needs neither the game nor a graphics card. It checks names, options, limits, profiles, cards, the reading of logs, the statistics, the scenes, and that this document has every option and variable.
+
+`report.py` and `system.py` were tried with the saved runs of an RTX 4070 Ti. AMD, Intel and PCs without `nvidia-smi` are simulated only.
 
 For changes of the game's side, in `native`:
 

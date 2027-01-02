@@ -371,10 +371,19 @@ def generation(a):
 def unlocker(): return tequila()/'mfg'/'MFGUnlocker.dll'
 
 
-def no_first_menu(build):
-    """The MFG Unlocker opens its menu over the picture at the first start of every new build. Here it is told that this has been. Settings that are there stay."""
-    at = Path(build)/'native'/'MFG-Unlocker'/'RTX40MFG-UI.ini'
-    if not at.exists(): at.parent.mkdir(parents=True, exist_ok=True); at.write_text('[Overlay]\nFirstLaunchMenuShown=1\n')
+def menu_closed(folder):
+    """The MFG Unlocker opens its menu over the game at the first start in a folder, and every build is a new one. Its settings say that this was already, as the
+    launcher does it (`MFG_UI_WANTED` in process.rs). Written anew for each run, so that nothing somebody chose in that menu is in the next one."""
+    own = folder/'MFG-Unlocker'/'RTX40MFG-UI.ini'  # its own folder since 1.8; until there is one it takes in what lies beside the program
+    (own if own.is_file() else folder/own.name).write_text('[Overlay]\nFirstLaunchMenuShown=1\n\n[SceneFeed]\nEnabled=0\n', encoding='utf-8')
+
+
+def unlocker_logs(folder): return {f: f.stat().st_mtime_ns for d in (folder, folder/'MFG-Unlocker') for f in d.glob('RTXMFG-*.log') if 'previous' not in f.name}
+
+
+def menu_opened(log):
+    """How often the menu was opened, by the unlocker's own log; None if that does not say."""
+    return max(map(int, re.findall(r'menu\([^)]*\bopens=(\d+)', log.read_text(encoding='utf-8', errors='replace'))), default=None) if log.is_file() else None
 
 
 def given_to(a):

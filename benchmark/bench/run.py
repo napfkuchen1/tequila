@@ -62,7 +62,7 @@ def table(path, head):
     """[(time, values)] of gpu.csv (no head, local time) or a csv with a head (unix time)."""
     out = []
     if not path.exists(): return out
-    for l in open(path, encoding='utf-8', errors='replace').read().splitlines()[1 if head else 0:]:
+    for l in path.read_text(encoding='utf-8', errors='replace').splitlines()[1 if head else 0:]:
         w = [x.strip() for x in l.split(',')]
         try: out.append((float(w[0]), [float(x) for x in w[1:]]) if head else (datetime.strptime(w[0], '%Y/%m/%d %H:%M:%S.%f').timestamp(), [tools.number(x) for x in w[1:7]] + [int(w[7], 16) if w[7].startswith('0x') else 0, int(w[9]) if len(w) > 9 else 0]))
         except (ValueError, IndexError): pass
@@ -99,12 +99,22 @@ def played_on(rows, name):
     best = max(same, key=lambda n: mean([r[1] for _, r in by[n]]) or 0, default=0); return best, by.get(best, [])
 
 
+def measured(text):
+    """[(part, its end, frames, seconds, fps, 1 % low, longest ms, median ms)] of a game's log."""
+    return [(m[2], seconds(m[1]), int(m[3]), float(m[4]), float(m[5]), float(m[6]), float(m[8]), float(m[7])) for m in re.finditer(
+        r'(?m)^(\S+Z) .*scene: score (?!all:)([\w.-]+): (\d+) frames in ([\d.]+) s, ([\d.]+) fps, 1% low ([\d.]+),.*?median ([\d.]+) ms.*?longest ([\d.]+) ms', text)]
+
+
+def with_generated(text):
+    """[(time, fps on the screen with the generated frames)] of a game's log."""
+    return [(seconds(t), float(v)) for t, v in re.findall(r'(?m)^(\S+Z) .*render::frames: .*?; ([\d.]+) fps with generated ones', text)]
+
+
 def summary(name, build, scene, text, looked, overlay, asked, fg=None, unlocker=False, profile='series-s', warmed='', again=True, crashed=(), short=(), extra=()):
     play = tools.DATA/'play'/name; warn = []; never = []; generated = bool(re.search(r'generated frames [1-9]', looked))  # never: these warnings take the run out of every comparison
     find = lambda pattern: (m := re.search(pattern, text)) and m[1].strip()
     settings = dict(re.findall(r'(\w+)=([^,\s]+)', find(r'(?m)^settings .*?options set: (.*)$') or ''))
-    parts = [(m[2], seconds(m[1]), int(m[3]), float(m[4]), float(m[5]), float(m[6]), float(m[8]), float(m[7])) for m in re.finditer(
-        r'(?m)^(\S+Z) .*scene: score (?!all:)([\w.-]+): (\d+) frames in ([\d.]+) s, ([\d.]+) fps, 1% low ([\d.]+),.*?median ([\d.]+) ms.*?longest ([\d.]+) ms', text)]
+    parts = measured(text)
     inside = lambda rows, end, long: [v for t, v in rows if end - long <= t <= end]
     which, gpu = played_on(in_step(table(play/'gpu.csv', False), hw := table(play/'hw.csv', True)), find(r'(?m)^native +(.+?), driver'))
     card = [r for p in parts for r in inside(gpu, p[1], p[3])]; pc = [r for p in parts for r in inside(hw, p[1], p[3])]
@@ -151,10 +161,11 @@ def summary(name, build, scene, text, looked, overlay, asked, fg=None, unlocker=
     if (ran := find(CONSOLE)) and not ran.endswith(tools.PROFILES[tools.profile(profile)[0]]): invalid(name, f'The game ran as {ran}, and the profile {profile} is another console.')
     if holds: invalid(name, f'This run is not what it should be: {"; ".join(holds)}. The fps are not those this PC can do.')
     if fg:
-        shown_ = [(seconds(t), float(v)) for t, v in re.findall(r'(?m)^(\S+Z) .*render::frames: .*?; ([\d.]+) fps with generated ones', text)]
+        shown_ = with_generated(text)
         say('', f'FRAME GENERATION {fg}{" with the MFG Unlocker" if unlocker else ""}', *(f'  {p[0]:<16}{p[4]:.0f} fps rendered, {v:.0f} shown' for p in parts if (v := mean([v for t, v in shown_ if p[1] - p[3] <= t <= p[1]])) is not None))
         each = [(float(x), int(n)) for x, n in re.findall(r'Streamline showed ([\d.]+) pictures to each of (\d+) frames', text)]; got = sum(x * n for x, n in each) / max(1, sum(n for _, n in each))
         if each and got < .9 * int(fg[0]): never.append(f'{fg} was asked for, but only {got:.1f} pictures were shown to each frame.' + ('' if unlocker else ' The card may need --mfg-unlocker for that.'))
+    if unlocker and tools.menu_opened(play/'unlocker.log'): never.append('The menu of the MFG Unlocker was open over the game. It covers the scene and costs frames. Do not compare this run with others, and do not press its key (Backspace) during a run.')
     if cold: (warn if again else never).append(f'This run was not warm, {cold}. ' + ('So it was in the run before, and this build may always do it. 1% LOW and LONGEST FRAME show it.' if again else 'Play it again, without --no-warm-up.'))
     if asks(settings) and (without := aside(text, parts)): never.append(f'Ray Reconstruction was asked for, but not at work in {", ".join(without)}: the game puts it aside when the memory of the card is short. Do not compare this run with others.')
     if (away := float((re.search(r'behind another window (\d+) s', looked) or [0, 0])[1])) > 3: never.append(f'The game was behind another window for {away:.0f} s. Do not compare this run with others.')
