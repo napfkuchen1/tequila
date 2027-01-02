@@ -510,11 +510,10 @@ Between two equal versions chance still looks like a difference in about one lin
 - what you did not test.
 
 ```powershell
-python report.py 0101-213455 --pc --out ..\run\report.md
-python report.py --check ..\run\report.md
+python report.py --check ..\run\report-0101-213455-pr550.md
 ```
 
-`0101-213455` is the time in the name of the saved series. The second command looks for what should not be published, such as paths and names.
+`series.py` and `versions.py` save that report at their end and name the file. `0101-213455` is the time of the series. This command looks for what should not be published, such as paths and names.
 
 ### What cannot be compared
 
@@ -773,6 +772,15 @@ Builds what is missing and measures versions in turn: `python versions.py A B [C
 
 What two versions or settings did with the hardware, as text for a pull request: `python report.py SERIES`, or `python report.py RUN ... -- RUN ...`. Every number comes from the files of the runs. Runs that do not count are refused, and those a series threw away are named.
 
+`series.py` and `versions.py` do this by themselves at the end, with `fps` as the measure and with `--pc`: they print the first lines and save the rest. Use the command for another measure, a heading of your own, or older series.
+
+The first lines give two answers, whichever measure decides:
+
+- **Speed**: fps, 1 % low, and with generated frames the fps on the screen.
+- **Hardware**: graphics memory, the game's memory, how busy the card and the processor are, and the power. What differs has its values, the rest is named as `No clear difference`.
+
+Graphics memory is that of the whole card, with what Windows and other programs hold.
+
 | Option | Values | Without it |
 |---|---|---|
 | `--primary` | the measure that decides, see below. One part of the scene: `fps:city-walk` | `fps` |
@@ -927,6 +935,7 @@ In the clone, `benchmark\`:
 | `benchmark.ini` | settings of this PC, optional |
 | `run\<name>.log` | the result of a run |
 | `run\series-<time>.log` | the result of a series. `report.py` reads it |
+| `run\report-<time>-<name>.md` | the same with the use of the hardware, the versions and the PC, ready for a pull request |
 | `run\motion-<name>.log`, `.txt`, `-<stop>.jpg` | the result of `motion.py` |
 | `bench\scenes\`, `bench\recordings\` | scenes; the known roads and your own recordings |
 | `bench\settings\` | the settings every run starts with |
@@ -1163,7 +1172,7 @@ What was tried, and how. *Real*: in the game. *Simulated*: the real scripts with
 
 ### Scenarios by area
 
-The simulated scenarios, 233 in all, every one passed on 2027-01-01. The list with each of them is in [the pull request they were made for](https://github.com/napfkuchen1/tequila/pull/1).
+The simulated scenarios, 236 in all, every one passed on 2027-01-02. The list with each of them is in [the pull request they were made for](https://github.com/napfkuchen1/tequila/pull/1).
 
 | Area | Scenarios | Among them |
 |---|---|---|

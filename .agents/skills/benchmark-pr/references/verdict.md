@@ -10,6 +10,7 @@
 | **Cannot be measured** | outside of what the benchmark plays |
 
 - **Only the chosen measure decides.** The tables have more than 20 lines, and with 95 % certainty about one in 20 looks like a difference by chance. The other lines are hints, and are called so.
+- **Speed and hardware are two answers.** Give both, also if the chosen measure shows no clear difference, and also if nothing changed in one of them.
 - **Better with a worse picture is not better.** Say both.
 - **Faster, but more memory** is both: report the two next to each other and leave the choice to the maintainers.
 - **Results that contradict each other** between scenarios are reported for each scenario, without a mean of them.

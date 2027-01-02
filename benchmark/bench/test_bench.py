@@ -354,6 +354,11 @@ class Report(unittest.TestCase):
         self.assertEqual(report.unfit(t), []); self.assertIn('Graphics memory, at most: +15.2 %', self.said('series-0101-000000.log', '--primary', 'vram')); self.assertIn('fps in walk', self.said('0101-000000', '--primary', 'fps:walk'))
         names = [f'{n}-0101-000000-{i}' for n in ('main', 'pr') for i in (1, 2, 3)]; self.assertIn('fps: -10.0 %', self.said(*names[:3], '--', *names[3:], '--title', 'x'))
 
+    def test_speed_and_hardware_are_two_answers(self):
+        self.six(50, 50, vram=7000); t = self.said('0101-000000'); self.assertIn('**Result on this PC: no clear difference.**', t); self.assertIn('**Speed:** No clear difference: fps, 1 % low.', t)
+        self.assertRegex(t, r"\*\*Hardware:\*\* graphics memory -12\.5 % \(7\.81 to 6\.84 GB, better\)\. No clear difference: the game's memory, graphics card busy, its power, processor busy\."); self.assertIn('that of the whole card', t)
+        one = self.said('main-0101-000000-1', '--', 'pr-0101-000000-1'); self.assertIn('Not decided, one run of a side: graphics memory -12.5 %', one); self.assertEqual(report.brief('Hardware', report.HARDWARE, lambda k: False, None), '')
+
     def test_it_says_the_same_as_compare(self):
         for a, b in (([42.7, 41.4, 42.4], [41.3, 41.5, 42.2]), ([38.5, 38.1, 38.7], [34.9, 34.9, 35.0]), ([50, 50], [50, 50.1])):
             self.assertEqual(report.judged('fps', a, b)[2] == 'no clear difference', abs(compare.mean(a) - compare.mean(b)) <= compare.margin(a, b)); self.assertAlmostEqual(report.margin('fps', a, b), compare.margin(a, b))

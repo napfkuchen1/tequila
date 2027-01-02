@@ -1,6 +1,6 @@
 """series.py [--scene SCENE] [--times 2] "base" "NAME: OPTIONS for run.py" ...
 Several variants one after another, unattended and in turn (A B, B A, A B ...). Runs that hang are repeated. At the end each variant beside the first.
-The comparison also goes to benchmark/run/series-DATE.log.
+The comparison also goes to benchmark/run/series-DATE.log, and with the use of the hardware and the PC to report-DATE-NAME.md (see report.py).
 Example: python series.py --scene city-rain base "perf: --ini upscaler_mode=performance" "v1: --build build-v1.0.0" """
 import argparse, json, os, re, subprocess, sys, time
 from pathlib import Path
@@ -44,4 +44,7 @@ for n, _ in want[1:]:
     compared = True
     o = subprocess.run([sys.executable, 'compare.py', *runs[first], '--', *runs[n]], capture_output=True, text=True, encoding='utf-8', env=dict(os.environ, PYTHONUTF8='1'))
     say(f'\n===== A: {first}   B: {n}\n' + (o.stdout + o.stderr).rstrip())
+    full = results/f'report-{stamp}-{n}.md'; o = subprocess.run([sys.executable, 'report.py', stamp, '--of', n, '--pc', '--out', str(full)], capture_output=True, text=True, encoding='utf-8', env=dict(os.environ, PYTHONUTF8='1'))
+    if o.returncode: say('\nNo report with the hardware: ' + (o.stderr.strip().splitlines() or ['no reason was given'])[-1]); continue
+    say('\n' + '\n'.join(l.replace('**', '') for l in o.stdout.splitlines() if re.match(r'\*\*(Result|Speed|Hardware)\b.*\S ', l)) + f'\nFull report, for a pull request: {tools.short(full)}')
 say(f'\nSaved to: {tools.short(out.name)}'); sys.exit(not compared)

@@ -2,6 +2,8 @@
 
 **Verdict on this PC: {{better, worse, no clear difference, inconclusive}}.** {{One sentence: for whom, and under which condition.}}
 
+{{The lines Speed and Hardware of report.py for the main scenario, unchanged.}}
+
 | | |
 |---|---|
 | Pull request | {{NUMBER}}, branch `{{BRANCH}}`, commit `{{COMMIT}}` |

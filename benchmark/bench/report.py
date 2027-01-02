@@ -26,6 +26,9 @@ MEASURES = {
     'game': ('Memory of the game, at most', 'GB', 1, -1, .06), 'ram': ('Memory of the whole PC, at most', 'GB', 1, 0, .2)}
 DECIDE = ('fps', 'low', 'shown', 'vram', 'vrammean', 'game', 'perwatt')  # the others are neither good nor bad by themselves (fewer frames need less power), or too much chance (one long frame, other programs in the memory)
 ALL = 'overall'
+# What the first lines say, whichever measure decides: who saves memory at the same fps did not change nothing.
+SPEED = {'fps': 'fps', 'low': '1 % low', 'shown': 'fps on the screen'}
+HARDWARE = {'vram': 'graphics memory', 'game': "the game's memory", 'busy': 'graphics card busy', 'power': 'its power', 'cpu': 'processor busy'}
 
 
 def measures(name):
@@ -110,6 +113,17 @@ def compared(key, a, b):
     return [line(a), line(b), '?' if not j else f'{j[0]:+.1f} %' + (f' +/-{j[1]:.1f}' if j[1] is not None else ''), j[2] if j else '']
 
 
+def brief(what, names, have, col):
+    """One line on several measures: those that differ with their values, then the others by name. '' without any."""
+    clear, level, open_ = [], [], []
+    for k, n in names.items():
+        if not have(k) or not (j := judged(k, *col(k))): continue
+        _, unit, digits, *_ = MEASURES[k]; a, b = (f'{compare.mean(v):.{digits}f}' for v in col(k)); change = f'{n} {j[0]:+.1f} % ({a} to {b}{" " + unit if unit else ""}{", " + j[2] if j[2] in ("better", "worse") else ""})'
+        (open_ if j[1] is None else level if j[2] == 'no clear difference' else clear).append(n if j[2] == 'no clear difference' else change)
+    say = [*([', '.join(clear)] if clear else []), *([f'No clear difference: {", ".join(level)}'] if level else []), *([f'Not decided, one run of a side: {", ".join(open_)}'] if open_ else [])]
+    return f'**{what}:** {". ".join(say)}.' if say else ''
+
+
 def report(sides, lost=(), primary='fps', title='', pc=False):
     """The lines of the report."""
     (na, ra), (nb, rb) = sides; key, _, part = primary.partition(':'); part = part or ALL
@@ -132,6 +146,7 @@ def report(sides, lost=(), primary='fps', title='', pc=False):
     say = {'better': 'better', 'worse': 'worse', 'no clear difference': 'no clear difference', '': 'not decided'}[word]
     o = [f'### {title or f"{nb} against {na}"}', '', f'**Result on this PC: {say}.** {cell(nb)} against {cell(na)}, {what}: {by:+.1f} %' + (f' +/-{m:.1f} (95 %), {len(ra)} and {len(rb)} runs.' if m is not None else '. One run of a side says nothing about chance: two of each at least.')]
     if word == 'no clear difference': o.append(f'With this many runs a difference below about {m:.1f} % cannot be seen. That does not mean there is none.')
+    for l in (brief(w, names_, lambda k: have(k, ALL), lambda k: (col(ra, k, ALL), col(rb, k, ALL))) for w, names_ in (('Speed', SPEED), ('Hardware', HARDWARE))): o += ['', l] if l else []
     differs = sorted({k for k in oa | ob if oa.get(k) != ob.get(k)}); same = va['label'] == vb['label'] and facts[ra[0]]['exe'] == facts[rb[0]]['exe']
     o += ['', '**What was compared**', '', *leveled(['', na, nb], [['Version of Tequila', va['version'], vb['version']], ['Build', va['label'], vb['label']], *([['Made of', va['made'] or '?', vb['made'] or '?']] if va['made'] or vb['made'] else []),
           *([['Nearest release of its base', va['tag'] or '?', vb['tag'] or '?']] if va['tag'] or vb['tag'] else []), ['Commit of the build', va['built'][:9] or '?', vb['built'][:9] or '?'], *([k, oa.get(k, 'not set'), ob.get(k, 'not set')] for k in differs)]), '']
@@ -144,7 +159,7 @@ def report(sides, lost=(), primary='fps', title='', pc=False):
     o += ['', '**Frames**', '', *rows(['', na, nb, 'Difference', ''], [[f'{p}, {MEASURES[k][0]}', *compared(k, col(ra, k, p), col(rb, k, p))] for p in names for k in ('fps', 'low', 'shown', 'longest') if have(k, p)])]
     o += ['', '**Hardware**', '', *rows(['', na, nb, 'Difference', ''], [[MEASURES[k][0] + (f', {p}' if p != ALL else ''), *compared(k, col(ra, k, p), col(rb, k, p))] for k in list(MEASURES)[4:] for p in ([*names] if k == 'busy' else [ALL]) if have(k, p)])]
     if gone := [MEASURES[k][0].lower() for k in ('busy', 'power', 'vram', 'ram') if not have(k, ALL)]: notes.append(f'Not measured on this PC: {", ".join(gone)}.')
-    o += ['', f'+/- is what chance alone may make (t-test at 95 %). Only **{what}** decides, as it was chosen for that: of this many lines one or the other differs by chance.']
+    o += ['', f'+/- is what chance alone may make (t-test at 95 %). Only **{what}** decides, as it was chosen for that: of this many lines one or the other differs by chance.' + (' Graphics memory is that of the whole card, with what Windows and other programs hold.' if have('vram', ALL) else '')]
     if lost: o += ['', '**Thrown away**', '', *('- ' + cell(re.sub(r'[A-Za-z]:[\\/]\S+', '(path)', l)) for l in lost)]
     if pc:
         sheet = system.facts(); o += ['', '**The PC**', '', system.table(sheet)]; now = next((v for k, v in sheet if k == 'Graphics driver'), '')

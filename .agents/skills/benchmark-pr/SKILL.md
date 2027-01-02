@@ -109,11 +109,11 @@ These take minutes: start them in a way that outlives your time limit for a comm
 python report.py <SERIES> --primary <MEASURE> --title "<SCENARIO>" --out ../run/<SCENARIO>.md
 ```
 
-`<SERIES>` is the time in the name of the saved series, such as `0101-213455`. Once with `--pc`, for the table of the PC. Then answer every hypothesis by [references/verdict.md](references/verdict.md).
+`series.py` and `versions.py` have already saved a report with `fps` as the measure, `report-<SERIES>-<NAME>.md`. Make it again like this if the plan chose another one. `<SERIES>` is the time in the name of the saved series, such as `0101-213455`. Use `--pc` at least once, for the table of the PC. Then answer every hypothesis by [references/verdict.md](references/verdict.md).
 
 ### 9. Write the report
 
-Fill in [assets/report.md](assets/report.md), with the output of `report.py` unchanged. Save it as `benchmark/run/report-pr<NUMBER>.md` and check it:
+Fill in [assets/report.md](assets/report.md), with the output of `report.py` unchanged. **Every** comment with numbers, a short follow-up too, has: the lines `Speed` and `Hardware`, the table of the hardware, the versions and commits of both sides, and the PC with its driver. Fps alone are not a result: the same fps with 1 GB less memory is one. Save it as `benchmark/run/report-pr<NUMBER>.md` and check it:
 
 ```powershell
 python report.py --check ../run/report-pr<NUMBER>.md
