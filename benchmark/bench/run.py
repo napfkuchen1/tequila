@@ -4,6 +4,7 @@ Plays one scene on one build and sums it up. The summary also goes to benchmark/
 --scene SCENE       short (default), medium, long, or any folder in scenes/
 --profile NAME      the console profile of the launcher: series-s (default), series-x, ps5-pro or ps5-pro-rt
 --warm-up           play the scene once before, without counting it. By itself run.py does so the first time a build plays a scene
+--only-warm-up      play the warm-up and stop: what is prepared before a test
 --no-warm-up        never do so: such a run may have hitches later ones do not have
 --build BUILD       a build folder beside bench/ (default: `build` in benchmark.ini, else the newest)
 --overlay KIND      small (default: one line with fps, frame time and load), full (with graphs) or off
@@ -378,8 +379,8 @@ def main():
     if a == ['--menu']: a = menu()
     if {'-h', '--help'} & set(a): sys.exit(__doc__)
     tools.pillow(); clip = '--copy' in a; a = [x for x in a if x != '--copy']
-    warm, never = (bool(a.count(o)) for o in ('--warm-up', '--no-warm-up')); a = [x for x in a if x not in ('--warm-up', '--no-warm-up')]
-    if warm and never: sys.exit('--warm-up and --no-warm-up are both there. Take one')
+    warm, never, only = (bool(a.count(o)) for o in ('--warm-up', '--no-warm-up', '--only-warm-up')); a = [x for x in a if x not in ('--warm-up', '--no-warm-up', '--only-warm-up')]; warm = warm or only
+    if warm and never: sys.exit('--no-warm-up and a warm-up are both there. Take one')
     asked_for = option(a, '--scene'); scene = asked_for or 'short'; build = option(a, '--build'); profile = tools.profile_in(a); beside = option(a, '--compare', many=True)
     overlay = option(a, '--overlay') or 'small'; file = here/'scenes'/scene/'scene.txt'
     if not file.exists(): sys.exit(f'There is no scene {scene}. Available: ' + ', '.join(scenes()))
@@ -399,7 +400,7 @@ def main():
     if '--no-save' not in a and not tools.save(): sys.exit(f'There is no save. Play the prologue once in the ordinary Tequila ({tools.tequila()}) and save, or name a Tequila that has one in benchmark.ini (tequila = FOLDER)')
     mark = warm_mark(build, scene); warm = warm or not never and not mark.exists()
     room(build, warm)
-    print(f'Running {scene} on {build} as {tools.PROFILES[profile]}: about {(1 + warm) * (MINUTES.get(scene) or round((max(at, default=0) + 150) / 60))} minutes{", warm-up and measurement" if warm else ""}. Please do not touch the PC until the result appears.', flush=True)
+    print(f'Running {scene} on {build} as {tools.PROFILES[profile]}: about {(1 + warm - only) * (MINUTES.get(scene) or round((max(at, default=0) + 150) / 60))} minutes{", only the warm-up" if only else ", warm-up and measurement" if warm else ""}. Please do not touch the PC until the result appears.', flush=True)
     print('Close every other program completely first, also those beside the clock: browser, chat, launchers, recording, moving wallpapers. They take processor, memory and graphics memory from the game.'
           + (f' Large at the moment: {", ".join(f"{n} {gb:.1f} GB" for gb, n in big)}.' if (big := tools.largest(listed())) else ''), flush=True)
     def played(first, again):
@@ -433,7 +434,8 @@ def main():
         print('First the warm-up: the same scene once, so that all shaders are there. It does not count.', flush=True)
         name, *_ = played(f'{first}-warm', False); wait = tools.waited((tools.DATA/'play'/name/'outer.log').read_text(encoding='utf-8', errors='replace'))
         result(name, valid=False, compare=False, why='It was the warm-up of another run', waited_for_shaders=wait); mark.parent.mkdir(parents=True, exist_ok=True); mark.touch()
-        print('The warm-up is done' + (f': the game waited {wait[0]} ms for shaders in it' if wait else '') + '. Now the run that counts.', flush=True)
+        print('The warm-up is done' + (f': the game waited {wait[0]} ms for shaders in it' if wait else '') + ('.' if only else '. Now the run that counts.'), flush=True)
+        if only: return
         warmed = f'played before this run, not counted ({name})'
     else: warmed = 'left out (--no-warm-up)' if never else f'not needed, this build has played {scene} before'
     name, out, repeated, crashed = played(first, not never)

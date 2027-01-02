@@ -59,6 +59,28 @@ def variants(given):
     return out
 
 
+def other_profiles(build, file, profile):
+    """Whether a build has played a scene, but never with this profile: that can need shaders of its own. False as well where nothing is known."""
+    seen = set()
+    for f in (DATA/'play').glob('*/config.json'):
+        try: c = json.loads(f.read_text(encoding='utf-8'))
+        except (OSError, ValueError): continue
+        if Path(str(c.get('scene', ''))).parent.name == file and re.search(rf'[\\\\/]{re.escape(build)}[\\\\/]', ' '.join(map(str, c.get('cmd', [])))): seen.add(c.get('profile') or 'series-s')
+    return bool(seen) and profile not in seen
+
+
+def scenes_of(matrix):
+    """[(scene, runs of each side)] of `short:3,long:1`."""
+    out = []
+    for part in matrix.split(','):
+        m = re.fullmatch(r'\s*([\w-]+)\s*:\s*([1-9]\d?)\s*', part)
+        if not m: sys.exit(f'--matrix {matrix}: want SCENE:RUNS, and a comma between them, like short:3,long:1')
+        if not (BENCH/'scenes'/m[1]/'scene.txt').exists(): sys.exit(f'There is no scene {m[1]}')
+        out.append((m[1], int(m[2])))
+    if len({s for s, _ in out}) < len(out): sys.exit(f'--matrix {matrix}: a scene is there twice')
+    return out
+
+
 def keep(key, value):
     """Write one line of benchmark.ini, the others stay as they are."""
     lines = written(INI).splitlines() if INI.exists() else ['# Settings of the benchmark on this PC. All of them are optional, see README.md']

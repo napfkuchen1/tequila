@@ -381,7 +381,7 @@ In the data folder, `play\<name>\shots`: one picture of every part, and `screen.
 
 ## Use cases
 
-Times are for Short with builds that are warm, and were measured on an RTX 4070 Ti. A new build adds about 6 minutes for building and 6 for its first warm-up.
+Times are for Short with builds that are warm, and were measured on an RTX 4070 Ti. A new build adds about 6 minutes for building, about 10 for converting its shaders at the first start, and its warm-up.
 
 ### 1. My PC, once
 
@@ -510,6 +510,12 @@ python versions.py main my-branch --times 4
 ```
 
 About 16 minutes. Two runs of each find about 3 %; for less, more runs are needed. Look at `OVERALL` and at its `+/-`. If it still says `no clear difference`, the honest result is that none was found with this many runs.
+
+Several scenes in one go, within about half an hour of measuring. The builds and the warm-ups come first and on top of it:
+
+```powershell
+python versions.py main my-branch --matrix short:3,long:1 --minutes 30
+```
 
 ### 12. A scene of my own, in the rain
 
@@ -745,6 +751,7 @@ Plays one scene on one build and sums it up: `python run.py [NAME] [OPTIONS]`
 | `--set` | `NAME=VALUE` | | an environment variable for Tequila. Several times |
 | `--overlay` | `small`, `full`, `off` | `small` | |
 | `--warm-up` | | by itself when needed | not together with `--no-warm-up` |
+| `--only-warm-up` | | | plays the warm-up and stops |
 | `--no-warm-up` | | | |
 | `--copy` | | | puts the result as Markdown into the clipboard. Without it nothing touches the clipboard |
 | `--compare` | names of earlier runs | | puts them beside this one |
@@ -774,6 +781,8 @@ Several variants in turn, unattended: `python series.py [--scene SCENE] [--times
 |---|---|---|
 | `--scene` | as above. Stands before the variants and holds for all of them | `short` |
 | `--times` | runs of each variant | `2` |
+| `--matrix` | several scenes, each so often, in place of `--scene` and `--times`: `short:3,long:1`. All warm-ups come first, then it says `READY`. Each scene has its own report | |
+| `--minutes` | with `--matrix`: the time of the measuring. A later scene that no longer fits is left out | no limit |
 | `"NAME: OPTIONS"` | a name of up to 60 characters, and any options of `run.py` except `--scene` | |
 
 A path with spaces goes between single quotation marks inside the double ones: `"own: --set 'LARP_DLSS_PATH=C:\my dlss'"`.
@@ -796,8 +805,10 @@ Builds what is missing and measures versions in turn: `python versions.py A B [C
 |---|---|---|
 | `--scene` | as above | `short` |
 | `--times` | runs of each version | `2` |
+| `--matrix`, `--minutes` | as in `series.py` | |
 | `--plan` | shows what would happen and how long it takes. Builds and starts nothing | |
 | `--build-only` | builds, and does not measure. One version is enough then | |
+| `--alone` | with `--build-only` and a pull request: does not build `main` beside it. For a switch of the pull request, tested in its one build | |
 | `--reviewed` | the commit of a pull request you have read. Once for each | |
 | `--profile`, `--ini`, `--set`, `--resolution`, `--frame-generation`, `--mfg-unlocker` | as in `run.py`, for every run | |
 
@@ -1202,6 +1213,10 @@ If the list cannot be read, one vehicle after the other makes way, and the car i
 | `tequila.exe+0x510c644` | 4 | just after the traffic of `sunset-drive` appears. The fix of [pull request 552](https://github.com/recompdev/tequila/pull/552) is in these scenes now |
 | `tequila.exe+0x26ea7a` | 1 | the place `engine/wheelguard.rs` is for, with the guard on |
 | `tequila.exe+0x13b42cf` | 1 | nothing yet |
+
+**The game starts in one of two brightnesses**, with the same build and the same settings: `city-walk` of Short had a mean of about 27 or 41, on v1.1.0 and on v2.0.0. The fps are the same in both, so results stay valid. Only do not say from one start that a change made the picture darker or brighter. The cause is not known.
+
+**`empty on` can crash the game.** In a scene that stood still at four places it did so in 2 of 4 runs on v2.0.0 (`tequila.exe+0x35b72af`). With `population off` in its place it did not happen in the 8 runs since. Short, Medium and Long do not use it; the scenes of `motion.py` do, and were not tried for this.
 
 **Some vehicles do not appear.** Now and then the game did not make a few of them, and waiting for them took up to some minutes, which are not measured. A full list of cars was one reason, see above, and no longer is. The result says how many are missing.
 

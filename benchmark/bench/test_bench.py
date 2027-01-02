@@ -546,4 +546,18 @@ class Columns(unittest.TestCase):
         own = [m for m in report.MEASURES if m in report.FRAMES]; self.assertEqual(own, list(report.FRAMES)); self.assertEqual(own, [c[0] for c in share.COLUMNS][:len(own)])
 
 
+
+class Matrix(unittest.TestCase):
+    """Several scenes in one test."""
+    def test_a_matrix_is_read_or_refused(self):
+        self.assertEqual(tools.scenes_of('short:3, long:1'), [('short', 3), ('long', 1)])
+        for bad in ('', 'short', 'short:0', 'short:-1', 'nowhere:1', 'short:1,short:2', 'short:3,', '../x:1', 'short:100'): self.assertTrue(refused(tools.scenes_of, bad), bad)
+
+    def test_a_profile_a_build_has_not_played_is_seen(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(tools, 'DATA', Path(d)):
+            self.assertFalse(tools.other_profiles('build-a', 'short', 'ps5-pro'))  # nothing is known
+            run_ = Path(d)/'play'/'x'; run_.mkdir(parents=True); (run_/'config.json').write_text(json.dumps(dict(scene=r'C:\b\scenes\short\scene.txt', profile='series-s', cmd=[str(Path(d)/'build-a'/'tequila.exe')])), encoding='utf-8')
+            self.assertEqual([tools.other_profiles(*x) for x in (('build-a', 'short', 'series-s'), ('build-a', 'short', 'ps5-pro'), ('build-a', 'long', 'ps5-pro'), ('build-b', 'short', 'ps5-pro'))], [False, True, False, False])
+
+
 if __name__ == '__main__': unittest.main()

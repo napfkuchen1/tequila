@@ -7,9 +7,12 @@ What has no build yet is built cleanly; versions from before the scenes get them
 --scene short|medium|long|...   default short
 --profile NAME                  series-s (default), series-x, ps5-pro or ps5-pro-rt, as in the launcher
 --times N                       runs of each version, default 2 (4 or more for differences below 2 %)
+--matrix short:3,long:1         several scenes, each so often, in place of --scene and --times
+--minutes N                     with --matrix: the time of the measuring; a later scene that no longer fits is left out
 --ini, --set, --resolution, --frame-generation, --mfg-unlocker   for every run, as in run.py
 --plan                          only show what would happen; builds and starts nothing
 --build-only                    build, do not measure; one version is enough then
+--alone                         with --build-only and a PR: without the main beside it, to test a switch of the PR in its one build
 --reviewed SHA                  the code of a PR has been read. A PR is never built without it: it is foreign code that runs on this PC.
 Examples: python versions.py HEAD --build-only
           python versions.py v1.1.0 HEAD --plan
@@ -22,9 +25,9 @@ here = Path(__file__).resolve().parent; B = tools.DATA; PLAY = B/'play'; REPO = 
 SCENES, FLIGHT, LAST = 'native/crates/tequila-pc/src/scene/mod.rs', 'Step::Fly', 'Step::LookOn'  # what the first and the last change that the benchmark needs brought into the scenes
 
 p = argparse.ArgumentParser(allow_abbrev=False, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-p.add_argument('version', nargs='+'); p.add_argument('--scene', default='short'); p.add_argument('--times', type=int, default=2); p.add_argument('--profile', default='series-s', choices=tools.PROFILES)
+p.add_argument('version', nargs='+'); p.add_argument('--scene', default='short'); p.add_argument('--times', type=int, default=2); p.add_argument('--matrix'); p.add_argument('--minutes', type=float); p.add_argument('--profile', default='series-s', choices=tools.PROFILES)
 p.add_argument('--ini', action='append', default=[]); p.add_argument('--set', action='append', default=[]); p.add_argument('--resolution'); p.add_argument('--frame-generation'); p.add_argument('--mfg-unlocker', action='store_true')
-p.add_argument('--plan', action='store_true'); p.add_argument('--build-only', action='store_true'); p.add_argument('--reviewed', action='append', default=[])
+p.add_argument('--plan', action='store_true'); p.add_argument('--build-only', action='store_true'); p.add_argument('--alone', action='store_true'); p.add_argument('--reviewed', action='append', default=[])
 a = p.parse_args()
 a.version = [re.sub(r'(?i)^(?:pr:\s*|#|https://github\.com/recompdev/tequila/pull/)(\d+)(?:/\S*)?$', r'pr:\1', tools.folder(s)) for s in a.version]  # also the address of a PR, and a build as the Tab key writes it
 # What run.py would refuse is refused here, before anything is built for many minutes.
@@ -81,6 +84,9 @@ def built(name, c, note, head=None):
     return dict(name=name, folder=folder, commit=x, label=f'{name}-{(head or c)[:9]}', note=f'{note}, {ext}', todo=not (B/folder/'origin.txt').exists())
 
 if a.times < 1: p.error('--times: at least 1')
+if a.alone and not (a.build_only and len(a.version) == 1): p.error('--alone goes with --build-only and one version')
+if a.minutes and not a.matrix: p.error('--minutes goes with --matrix')
+played = tools.scenes_of(a.matrix) if a.matrix else [(a.scene, a.times)]
 built_from = re.compile(r'(?:native|crates|apps|shaders|third-party|\.cargo)/|Cargo|rust-toolchain')  # the files a build consists of
 # `main` and the PRs are those of the original, also in a clone of an own fork, where `origin` is that and has neither.
 remotes = {k.split('.')[1]: v for k, v in (l.split(' ', 1) for l in run('config', '--get-regexp', r'^remote\.[^.]+\.url$').stdout.splitlines() if ' ' in l)}
@@ -116,7 +122,7 @@ for s in a.version:
             try: extended(head), extended(base)
             except SystemExit: sys.exit(f'PR {n} cannot be measured: it conflicts with main in {", ".join(conflicts)}, and the scenes do not fit the commit it branches off. Its author has to merge main into it.')
             print(f'NOTE: PR {n} conflicts with main in {", ".join(conflicts)}: it is measured as it is, against the commit it branches off.')
-        if len(a.version) == 1: todo.append(built('main', main, 'main') if x else built('base', base, f'base of PR {n}'))
+        if len(a.version) == 1 and not a.alone: todo.append(built('main', main, 'main') if x else built('base', base, f'base of PR {n}'))
         e = built(f'pr{n}', x or head, f'PR {n}' + (' merged into main' if x and x != head else ''), head); todo.append(e)
         ok = any(len(g) >= 7 and head.startswith(g.lower()) for g in a.reviewed)
         print(f'PR {n} at {head[:9]}, against {base[:9]}:\n{git("diff", "--stat=110", diff)}')
@@ -131,13 +137,14 @@ for s in a.version:
     if s == 'main' and (mine := commit('refs/heads/main')) and git('merge-base', mine, main) != mine: print(f'NOTE: main is the one of {HOME}. Your own main has commits that are not in it; refs/heads/main measures those.')
     if c == commit('HEAD') and (open_ := [l[3:] for l in run('status', '--porcelain', '--untracked-files=normal').stdout.splitlines() if built_from.match(l[3:].strip('"'))]): print(f'NOTE: {len(open_)} changed files are not committed and so not in this build: {", ".join(open_[:3])}{" ..." if len(open_) > 3 else ""}')
 if len({e['commit'] for e in todo}) != len(todo): sys.exit('The same version twice: ' + ', '.join(f"{e['folder']} ({e['commit'][:9]})" for e in todo))
-if not (here/'scenes'/a.scene/'scene.txt').exists(): sys.exit(f'There is no scene {a.scene}')
+if gone := [s for s, _ in played if not (here/'scenes'/s/'scene.txt').exists()]: sys.exit(f'There is no scene {gone[0]}')
 print('\nPlan:')
 for e in todo: print(f"  {e['folder']}: {'will be built' if e['todo'] else 'is there'} ({e['note']})")
-print(f'  {"build only" if a.build_only else f"measure {a.scene}, {a.times} runs each, in turn; run.py plays one warm-up first where a build needs it"}', flush=True)
+measured = ' and '.join(f'{s}, {k} runs each' for s, k in played)
+print('  build only' if a.build_only else f'  measure {measured}, in turn; run.py plays one warm-up first where a build needs it', flush=True)
 new = [e for e in todo if e['todo']]; need = 10 + 6 * len(new); at = next(q for q in (B, *B.parents) if q.exists()); space = shutil.disk_usage(at).free / 2**30
-cold = [e for e in todo if not (B/f"cache-{e['folder']}"/f'warm-{a.scene}').exists()]; fresh = [e for e in cold if not any((B/f"cache-{e['folder']}").glob('warm-*'))]
-many = 6 * len(new) + (0 if a.build_only else 4 * len(fresh) + MINUTES.get(a.scene, 3) * (len(cold) + a.times * len(todo)))  # 4: a new build converts the shaders
+cold = [(e, s) for e in todo for s, _ in played if not (B/f"cache-{e['folder']}"/f'warm-{s}').exists()]; fresh = [e for e in todo if not any((B/f"cache-{e['folder']}").glob('warm-*'))]
+many = 6 * len(new) + (0 if a.build_only else 10 * len(fresh) + sum(MINUTES.get(s, 3) for _, s in cold) + sum(MINUTES.get(s, 3) * k * len(todo) for s, k in played))  # 10: a new build converts the shaders (v2.0.0)
 print(f'  about {many} minutes' + (f', {len(new)} builds of them. Do not touch the PC while it measures' if new and not a.build_only else ''), flush=True)
 if new and space < need: print(f'Only {space:.0f} GB are free on the disk of {B}, {need} are needed for {len(new)} builds and their shaders'); sys.exit(0 if a.plan else 1)
 if stop := [e['stop'] for e in todo if 'stop' in e]: print('\n' + '\n'.join(stop)); sys.exit(0 if a.plan else 1)
@@ -158,6 +165,6 @@ if failed and (todo[0] in failed or len(todo) - len(failed) < 2): sys.exit('Noth
 todo = [e for e in todo if e not in failed]
 env = dict(os.environ, PYTHONUTF8='1')
 quoted = ' '.join(f'"{x}"' if re.search(r'\s', x) else x for x in options)
-code = subprocess.run([sys.executable, 'series.py', '--scene', a.scene, '--times', str(a.times), *(f"{e['name'] if [x['name'].lower() for x in todo].count(e['name'].lower()) == 1 else e['folder'][6:]}: --build {e['folder']} --profile {a.profile} {quoted}" for e in todo)], cwd=here, env=env).returncode
+code = subprocess.run([sys.executable, 'series.py', *(['--matrix', a.matrix, *(['--minutes', str(a.minutes)] if a.minutes else [])] if a.matrix else ['--scene', a.scene, '--times', str(a.times)]), *(f"{e['name'] if [x['name'].lower() for x in todo].count(e['name'].lower()) == 1 else e['folder'][6:]}: --build {e['folder']} --profile {a.profile} {quoted}" for e in todo)], cwd=here, env=env).returncode
 if failed: print('Not measured, as the build failed: ' + ', '.join(e['folder'] for e in failed))
 sys.exit(code or bool(failed))
