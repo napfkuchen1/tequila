@@ -61,6 +61,19 @@ const SPAWN_CALLS: [usize; 4] = [0x22, 0x81, 0x89, 0x251];
 const SPAWN_LAST: usize = 0x3b;
 const SPAWN_LAST_CODE: &str = "8B 0D ?? ?? ?? ?? E8";
 const NO_VEHICLE: u32 = 0x1_ffff;
+/// Right after that it finds this vehicle by what it calls it, and takes it away if it is still there: `find` and `take` are the two calls' targets.
+const SPAWN_TAKES_CODE: &str = "8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 74 14 48 89 C1 31 D2 E8 ?? ?? ?? ?? 81 0D";
+const SPAWN_FINDS: usize = SPAWN_LAST + 6;
+const SPAWN_TAKES: usize = SPAWN_LAST + 21;
+const TAKE_CODE: &str = "56 48 83 EC 20 48 89 CE 8B 89 9C 00 00 00 E8 ?? ?? ?? ?? 48 85 C0 74 12 F0 0F BA A8 A4 06 00 00 00";
+
+/// Where the title asks whether a vehicle has a place in one of its lists, a shorter one than that of all vehicles (150 places, where that has 700):
+/// almost every car needs one. What is asked for waits while there is none.
+const PLACES: usize = 0x184_a826;
+const PLACES_CODE: &str = "F6 C1 02 74 17 48 8B 05 ?? ?? ?? ?? 8B 48 0C 2B 48 10 B0 17 39 F9 0F 82";
+/// Before that it adds ten to the one place a vehicle needs, unless it is for a mission.
+const PLACES_KEPT: usize = 0x184_a350;
+const PLACES_KEPT_CODE: &str = "83 F8 01 74 09 85 C0 75 08 83 C5 14 EB 03 83 C5 0A";
 /// What gives an entity from its handle, as GET_ENTITY_POPULATION_TYPE calls it, and where that type is in the entity: four bits from bit 18 on. 6 is an
 /// entity the title does not take away by itself (IS_ENTITY_A_MISSION_ENTITY takes 6 and 7), and no script has to own it.
 const ENTITY_OF: usize = 0x7b_a630;
@@ -404,6 +417,37 @@ pub(super) fn make_way(last: u32) -> bool {
     true
 }
 
+/// The places of the title's list for cars: how many there are, and how many are taken. None: not where it should be.
+pub(super) fn places() -> Option<(u32, u32)> {
+    if !code_at(PLACES, PLACES_CODE) || !code_at(PLACES_KEPT, PLACES_KEPT_CODE) {
+        return None;
+    }
+    let at = base() + PLACES + 12;
+    let list = read::<usize>(at.wrapping_add_signed(read::<i32>(at - 4)? as isize)).filter(|&p| plausible(p))?;
+    Some((read::<u32>(list + 0xc)?, read::<u32>(list + 0x10)?))
+}
+
+/// The title takes this one away now, as its own spawn does before it makes the next. (It is gone some frames later.)
+pub(super) fn take_away(name: u32) -> bool {
+    let Some(sp) = spawner().filter(|sp| code_at(sp.spawn + SPAWN_LAST - base(), SPAWN_TAKES_CODE)) else { return false };
+    let to = |call: usize| read::<i32>(sp.spawn + call + 1).map(|to| (sp.spawn + call + 5).wrapping_add_signed(to as isize));
+    let (Some(find), Some(take)) = (to(SPAWN_FINDS), to(SPAWN_TAKES)) else { return false };
+    if !code_at(take.wrapping_sub(base()), TAKE_CODE) {
+        return false;
+    }
+    // SAFETY: the two calls of the title's own spawn, found through its checked code and made as it makes them: the second only with what the
+    // first found; on the script thread, with what the title called a vehicle it made.
+    unsafe {
+        let find: extern "system" fn(u32) -> usize = std::mem::transmute(find);
+        let take: extern "system" fn(usize, u32) -> usize = std::mem::transmute(take);
+        let vehicle = find(name);
+        if vehicle != 0 {
+            take(vehicle, 0);
+        }
+        vehicle != 0
+    }
+}
+
 /// Who put the entity that is here in the title's memory into the world: 5 for the traffic.
 pub(super) fn population(entity: usize) -> u32 {
     read::<u32>(entity + POPULATION).map_or(0, |p| (p & POPULATION_BITS) >> 18)
@@ -657,7 +701,8 @@ pub(super) fn frame(t: &mut Thread, c: &Ctx, now: Instant) {
         // (Any other than the one asked for would be a stranger in the traffic.)
         .filter(|v| super::replay::making().is_none() || model(*v) == s.key);
     let Some(v) = found else {
-        if now >= s.until {
+        let waited = SPAWN_LOOK.saturating_sub(s.until.saturating_duration_since(now));
+        if !super::replay::make_room(now, waited) || now >= s.until {
             let (key, tries) = (s.key, s.tries + 1);
             t.spawning = None;
             super::set_spawn_stage(None);
@@ -671,7 +716,7 @@ pub(super) fn frame(t: &mut Thread, c: &Ctx, now: Instant) {
                     return;
                 }
             }
-            tracing::info!("trainer: the spawned vehicle was not found near the player, {all} vehicles in all");
+            tracing::info!("trainer: the spawned vehicle was not found near the player, {all} vehicles in all; of the places for cars (all, taken): {:?}", places());
             super::note("trainer.done.spawn_not_found".to_owned());
         }
         return;
@@ -762,6 +807,13 @@ mod tests {
         check();
         let found = [&CASH_OK, &WEAPONS_OK, &CHEATS_OK].map(|ok| ok.load(Ordering::Relaxed));
         assert_eq!(found, [true; 3], "the wallet, the weapons, the vehicles");
+        // (The list itself is made as the game starts.)
+        assert!(code_at(PLACES, PLACES_CODE) && code_at(PLACES_KEPT, PLACES_KEPT_CODE));
+        let spawn = spawner().unwrap().spawn;
+        assert!(code_at(spawn + SPAWN_LAST - base, SPAWN_TAKES_CODE));
+        let call = |at: usize| (spawn + at + 5).wrapping_add_signed(read::<i32>(spawn + at + 1).unwrap() as isize) - base;
+        assert_eq!((call(SPAWN_FINDS), call(SPAWN_TAKES)), (0x4dd_0bd0, 0x9e_a7e0));
+        assert!(code_at(call(SPAWN_TAKES), TAKE_CODE));
         assert!(UNCHECKED.iter().all(|u| code_at(u.fault, u.code) && code_at(u.reject, u.reject_code)));
         assert!(super::super::WIND_VECTOR_CODE.iter().all(|&(rva, code)| code_at(rva, code)));
         assert!(crate::engine::cutscene_bars::is_in(&image));

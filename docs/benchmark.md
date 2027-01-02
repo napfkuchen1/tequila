@@ -219,8 +219,8 @@ Or from the folder `benchmark`, with the scene first:
 | Scene | Measured | Takes about | Content |
 |---|---|---|---|
 | `short` | 1 min | 2 min | on foot at night past a police scene and the bars, then a highway drive at sunset |
-| `medium` | 3 min | 6 min | Short, and heavy rain, fog, a camera flight and explosions. See [Known problems](#known-problems) |
-| `long` | 7 min | 11 min | Medium, and a sandstorm and changing weather in city and country. See [Known problems](#known-problems) |
+| `medium` | 3 min | 6 min | Short, and heavy rain, fog, a camera flight and explosions |
+| `long` | 7 min | 11 min | Medium, and a sandstorm and changing weather in city and country |
 
 **To break it off** press Ctrl+C, or close the window. The game is closed with it, and the run does not count.
 
@@ -1106,18 +1106,28 @@ Look for the words of the message. `...` stands for what differs.
 
 Seen on one PC (RTX 4070 Ti, i9-13900K, Windows 11, `main` at `156812b6`, 2027-01-01) in 59 runs, if nothing else is said.
 
-**Medium and Long stopped after their first part on this PC.** The game did not make the car of the player after the traffic of their `city-walk`:
+**Medium and Long stopped after their first part on this PC. Solved.** The game did not make the car of the player after the traffic of their `city-walk`:
 
 | `city-walk` of | Vehicles | RTX 4070 Ti, i9-13900K | RTX 2080, Ryzen 7 9800X3D |
 |---|---|---|---|
 | Short | 97 | came in 50 of 50 tries | always came |
 | Medium | 104 | 0 of 2 | 2 of 2 |
 | Long | 119 | 0 of 7 | 4 of 4 |
-| Long, with the `city-walk-traffic.txt` of Short | 97 | 1 of 1, and all 11 parts were measured | not tried |
 
-So the other parts work, and the traffic of this one decides. It is not simply the number of vehicles: in later parts of Long the car came beside up to 113. The cause is not known.
+(Before the correction.) The cause: besides its list of all vehicles (700 places) the game has one for cars with 150, and makes a car only while 11 of them are free, its own and ten it keeps. The recorded vehicles of a part stay, out of sight, to be used again in the next one. Here those 119 and the game's own 21 or so around `sunset-drive` had taken 140. With 139 the car comes at once, with 140 it waits for good. How many of its own the game has there differs from place to place.
 
-If the car does not come now, vehicles of the traffic make way one after the other, and it is made again each time, up to 40 times in all. That was tested on the RTX 2080 with a build that makes no car beside 110 or more of them: after `city-walk` it came once 10 had made way, and Long ran to its end with all 11 parts. It has not been tried yet on the PC that had the problem. `outer.log` says `the vehicle did not come` for each try, with the number of vehicles: please add yours if it happens to you.
+Now the scene reads how full the list is. If a car has to wait for a place, recorded vehicles go that the part does not need, until it has one and eight more are free, because the game's own cars want places in the same moment. `outer.log` says so: `140 of the title's 150 places for cars are taken`. In Short none has to go, and its results stay comparable: 56.2 and 56.4 fps with this, 56.2 and 56.3 without. `LARP_SCENE_ROOM=0` switches it off, to compare.
+
+With it, Medium and Long play to the end here, twice each (a warm-up and a run that counts), with all vehicles there as each part begins. Profile Series S, 2560x1440, DLSS Balanced, driver 32.0.16.2147, one measured run each:
+
+| Scene | Vehicles taken away | The car is there after | fps | 1 % low | Card busy | Graphics memory | Processor busy | Memory in use |
+|---|---|---|---|---|---|---|---|---|
+| Medium | 9 | 0.6 s | 60.3 | 46.9 | 91 % | 7.2 GB | 38 % | 32.7 GB |
+| Long | 27 | 1.2 s | 62.5 | 50.5 | 94 % | 7.3 GB | 37 % | 32.8 GB |
+
+If the list cannot be read, one vehicle after the other makes way, and the car is made again each time, up to 40 times in all.
+
+**A traffic of more than about 130 vehicles is not complete.** There is no place for more, and `outer.log` names each that is missing (`no place for vehicle`). Of 159 vehicles 133 came. Keep scenes of your own below that.
 
 **The game crashes now and then**, in 6 of the 59 runs, never with a problem of the driver. The run is repeated by itself. The place is in `outer.log`:
 
@@ -1127,7 +1137,7 @@ If the car does not come now, vehicles of the traffic make way one after the oth
 | `tequila.exe+0x26ea7a` | 1 | the place `engine/wheelguard.rs` is for, with the guard on |
 | `tequila.exe+0x13b42cf` | 1 | nothing yet |
 
-**Some vehicles do not appear.** Now and then the game does not make a few of them, and waiting for them takes up to some minutes, which are not measured. The result says how many are missing.
+**Some vehicles do not appear.** Now and then the game did not make a few of them, and waiting for them took up to some minutes, which are not measured. A full list of cars was one reason, see above, and no longer is. The result says how many are missing.
 
 **Not every version can be measured.** The scenes fit into v1.1.0-rc1, v1.1.0 and what is based on them, and into v1.2.0-rc2, but not into v1.0.0, v1.0.1-rc2 and 2.0.0-rc1.
 
@@ -1139,7 +1149,7 @@ What was tried, and how. *Real*: in the game. *Simulated*: the real scripts with
 
 | | Runs | Generated frames | `motion.py` |
 |---|---|---|---|
-| RTX 4070 Ti, i9-13900K, 3440x1440 | real: Short | real: 2x to 4x | real |
+| RTX 4070 Ti, i9-13900K, 3440x1440 | real: Short, Medium and Long | real: 2x to 4x | real |
 | RTX 2080, Ryzen 7 9800X3D, 2560x1440 | real: Short, Medium and Long played to the end. No fps measured with the scripts as they are now | real: 2x, also with the MFG Unlocker | not tried |
 | RTX 3080 | simulated | simulated: FSR, 2x | not tried |
 | RTX 50 | not tried | only which generator it gets | not tried |
@@ -1161,7 +1171,7 @@ What was tried, and how. *Real*: in the game. *Simulated*: the real scripts with
 | `--record`, `--screen` | no | only that they are refused without ffmpeg |
 | a scene of your own, from a recording | no | yes |
 | a new way with `--start` and `--points` | no | only up to the start of the game |
-| Medium | 2 of 2 complete on an RTX 2080. On an RTX 4070 Ti it stopped after its first part, see [Known problems](#known-problems) | yes |
+| Medium and Long | on an RTX 2080 and, with the correction in [Known problems](#known-problems), on an RTX 4070 Ti | yes |
 
 ### Scenarios by area
 

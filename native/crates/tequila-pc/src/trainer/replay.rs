@@ -71,6 +71,8 @@ struct Replay {
     ticked: Option<Instant>,
     /// The drive has begun.
     going: bool,
+    /// One of its vehicles had to wait for a place among the title's cars.
+    full: bool,
     /// Of the vehicles near the player, each counted once a frame: those that moved by themselves, and those that were put on their way.
     near: [u32; 2],
     /// The others near the car, by the slot of the pool and its flags: the handle; none: not to be had, as of then.
@@ -421,6 +423,74 @@ fn spare(slots: &mut [Slot]) -> Option<&mut Slot> {
 /// How many vehicles the title has, its own too.
 pub(super) fn in_all() -> usize {
     vehicles().map_or(0, |v| v.len())
+}
+
+/// A car asked for waits unless this many places are free: its own, and the ten the title keeps.
+const PLACES_NEEDED: u32 = 11;
+
+/// How many vehicles have to go, of a list with `size` places of which `used` are taken: none while the one asked for has its place. Else a
+/// twentieth of the list more than it needs, for the title asks for cars of its own in the same moment.
+fn too_many(size: u32, used: u32) -> usize {
+    let free = size.saturating_sub(used);
+    if size == 0 || free >= PLACES_NEEDED { 0 } else { (PLACES_NEEDED + size.div_ceil(20) - free) as usize }
+}
+
+/// Which of them can go, the least missed first: those without a way in this traffic; then, unless it is being made, those that wait out of
+/// sight; and before the drive also those that stand on the road.
+fn can_go(slots: &[Slot], building: bool, under_way: bool) -> Vec<usize> {
+    let rank = |s: &Slot| if s.way.is_empty() { 0 } else if !s.out { 1 } else { 2 };
+    let last = if building { 0 } else if under_way { 1 } else { 2 };
+    let mut all: Vec<usize> = (0..slots.len()).filter(|&i| slots[i].vehicle.is_some() && slots[i].name.is_some() && rank(&slots[i]) <= last).collect();
+    all.sort_by_key(|&i| rank(&slots[i]));
+    all
+}
+
+/// One of a traffic's vehicles often has to wait for a moment, and one of the old ones goes for it anyway: no more of them go until it has waited this
+/// long. And where none is left to go, it is not waited for any longer than that.
+const WAITS: Duration = Duration::from_secs(1);
+const WAITS_IN_VAIN: Duration = Duration::from_secs(3);
+
+/// The vehicle asked for has not come for so long. If that is because the title's list for cars is full, some of the recorded traffic's go: those of
+/// the part before, which wait to be used again, have filled it. `LARP_SCENE_ROOM=0`: they all stay. False: there will be no place for it.
+pub(super) fn make_room(now: Instant, waited: Duration) -> bool {
+    static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("LARP_SCENE_ROOM").map_or(true, |v| v.trim() != "0"));
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut on = REPLAY.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(r) = on.as_mut().filter(|_| *ON) else { return true };
+    let Some((size, used)) = direct::places() else { return true };
+    let many = too_many(size, used);
+    if many == 0 || r.making.is_some() && !r.full && waited < WAITS {
+        return true;
+    }
+    let all = can_go(&r.slots, r.making.is_some(), drive::under_way().is_some());
+    if let Some(i) = r.making {
+        r.full = true;
+        if all.is_empty() && waited >= WAITS_IN_VAIN {
+            tracing::warn!("traffic: no place for vehicle {i} {:#x}: {used} of the title's {size} for cars are taken, and none of the traffic can go", r.slots[i].model);
+            r.slots[i].tries = 3;
+            return false;
+        }
+    }
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    // (Those that were taken away keep their places for some frames.)
+    if all.is_empty() || last.is_some_and(|t| now.duration_since(t) < Duration::from_millis(300)) {
+        return true;
+    }
+    *last = Some(now);
+    let (mut gone, mut missed) = (0, 0);
+    for i in all.into_iter().take(many) {
+        let s = &mut r.slots[i];
+        if s.name.take().is_some_and(direct::take_away) {
+            gone += 1;
+            missed += usize::from(!s.way.is_empty());
+        }
+        (s.vehicle, s.moved, s.out, s.tries) = (None, None, false, 3);
+    }
+    r.there = r.there.saturating_sub(gone);
+    if gone > 0 {
+        tracing::info!("traffic: {used} of the title's {size} places for cars are taken, too many for one more: {gone} vehicles go, {missed} of them with a way in this traffic");
+    }
+    true
 }
 
 /// What the title calls the vehicle just made.
@@ -980,6 +1050,25 @@ mod tests {
         change();
         assert!(!building() && REPLAY.lock().unwrap().is_none());
         std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn room_is_made_only_for_a_car_that_has_no_place_and_by_the_least_missed() {
+        // Measured: with 139 of 150 taken the car comes, with 140 it waits for good.
+        assert_eq!([0, 97, 139, 140, 150, 151].map(|used| too_many(150, used)), [0, 0, 0, 9, 19, 19]);
+        assert_eq!((too_many(0, 0), too_many(300, 200)), (0, 0), "no list yet, and a longer one");
+        let mut slots = parse("car 1\n0 0 0 0 0 0 0\ncar 2\n9 0 0 0 0 0 0\ncar 3\ncar 4\ncar 5\n").unwrap().slots;
+        for (i, s) in slots.iter_mut().enumerate() {
+            (s.vehicle, s.name) = (Some([i as u64 + 1, 0]), Some(i as u32));
+        }
+        slots[0].out = true;
+        // One that is not there, and one the title's name of which is not known.
+        slots[3].vehicle = None;
+        slots[4].name = None;
+        assert_eq!(can_go(&slots, true, false), [2], "one that the traffic being made needs stays");
+        assert_eq!(can_go(&slots, false, true), [2, 1], "none vanishes from the road during the drive");
+        assert_eq!(can_go(&slots, false, false), [2, 1, 0]);
+        assert!(can_go(&[], false, false).is_empty());
     }
 
     #[test]
