@@ -38,7 +38,8 @@ export CARGO_TARGET_DIR="$B\\outer"
 cd "$b/tequila"
 cargo build -j $J --release --locked -p larp --features native-pack --target $T
 new="$b/new"   # put together here and moved as a whole: what is broken off never looks like a build
-mkdir "$new"; cp -r "$lend/D3D12" "$lend/SDL3.dll" "$new/"; touch "$new/tequila-portable.txt"; cp -r "$b/outer/$T/release/shader-replace" "$new/"   # tequila.exe unpacks native\ itself at its first start; the replacement shaders belong to the version
+mkdir "$new"; cp -r "$lend/D3D12" "$lend/SDL3.dll" "$new/"; touch "$new/tequila-portable.txt"   # tequila.exe unpacks native\ itself at its first start
+[ ! -d "$b/outer/$T/release/shader-replace" ] || cp -r "$b/outer/$T/release/shader-replace" "$new/"   # the replacement shaders belong to the version; from v2.0.0 on there are none
 cp "$b/outer/$T/release/tequila.exe" "$new/"
 printf 'commit %s\nversion %s\nbuilt %s\n' "$(git -C "$b/tequila" rev-parse HEAD)" "$TEQUILA_BUILD_ID" "$(date '+%F %T')" > "$new/origin.txt"
 mv "$new" "$out"
