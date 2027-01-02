@@ -112,6 +112,8 @@ exe = S/a.build/'tequila.exe'; rest = tools.at_rest(SMI) if SMI else {}; fields 
 cmd = [str(exe), 'run', '--execute', '--console', tools.profile(a.profile)[0], str(game)]
 rtss = 'rtss.exe' in subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True, errors='replace').stdout.lower()
 (out/'config.json').write_text(json.dumps(dict(profile=a.profile, mfg_unlocker=a.mfg_unlocker, free=not a.mfg_unlocker and not tools.holding([('--ini', x) for x in a.ini] + [('--set', x) for x in a.set]), cmd=cmd, exe=hashlib.sha256(exe.read_bytes()).hexdigest()[:12], card_before=rest, rtss=rtss, overlay=a.overlay, tequila=str(teq), ini=a.ini, set=a.set, scene=a.scene, start=time.strftime('%FT%T'), save=str(backup/a.saves) if backup else 'none'), indent=1))
+native = S/a.build/'native'; logs = {}
+if a.mfg_unlocker and native.is_dir(): tools.menu_closed(native); logs = tools.unlocker_logs(native)
 proc = subprocess.Popen(cmd, env=e, stdout=open(out/'outer.log', 'w'), stderr=subprocess.STDOUT)
 smi = SMI and subprocess.Popen([SMI, '--query-gpu=' + ','.join(fields), '--format=csv,noheader,nounits', '-l', '1'], stdout=open(out/'gpu.csv', 'w'))
 pm = PM and subprocess.Popen([PM, '--output_file', str(out/'pm.csv'), '--session_name', 'teqbench', '--stop_existing_session', '--no_console_stats', '--date_time', '--exclude', 'dwm.exe', '--timed', str(int(a.minutes * 60)), '--terminate_after_timed'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -170,6 +172,7 @@ if proc.poll() is None:
     subprocess.run(['taskkill', '/t', '/f', '/pid', str(proc.pid)], capture_output=True)
 rec and rec.poll() is None and rec.terminate()
 smi and smi.terminate(); hw_stop.set(); ab_stop and ab_stop.set(); time.sleep(1)
+if a.mfg_unlocker and (new := [f for f, at in tools.unlocker_logs(native).items() if logs.get(f) != at]): shutil.copy2(max(new, key=lambda f: f.stat().st_mtime_ns), out/'unlocker.log')
 if not a.dumps:
     for f in shots.iterdir():
         if re.search(r'-(targets\d*|buffers|list)\.(bmp|txt)$', f.name): f.unlink()

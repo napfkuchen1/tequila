@@ -550,6 +550,7 @@ FRAME GENERATION 4x with the MFG Unlocker
 
 - **Reflex is on here** where DLSS generates the frames, which needs it. The result lists it with that reason.
 - **The MFG Unlocker** is a library that comes with your Tequila. `--mfg-unlocker` loads it, for an RTX 40 or newer and only together with `--frame-generation`. It is in no other test, whatever your launcher says (`useMfgUnlocker`). A run in which it was loaded without having been asked for is `NOT VALID`, also if it came from a `version.dll` beside the program.
+- **Its menu stays closed.** The unlocker opens it over the game at the first start of every new build, unless its settings say otherwise. The benchmark writes those settings (`RTX40MFG-UI.ini` in the build's `native` folder) before each run, so nothing you choose in the menu is in the next one. If the menu was opened all the same, for example with Backspace, the result says so and the run is not compared.
 - If fewer pictures were shown than asked for, the result says how many, and the run is not compared.
 
 To *see* generated frames, record the screen with [`motion.py --screen`](#the-picture-in-motion).
@@ -947,6 +948,7 @@ In `play\<name>\`:
 | `outer.log` | the game's log. Every number of the result comes from here, or from the next three files |
 | `gpu.csv` | once a second from `nvidia-smi`: time, memory, load, clock, memory clock, temperature, power, what limits the clock, PCIe generation, index of the card |
 | `hw.csv` | once a second: load of the processor and of its busiest thread, memory, memory of the game |
+| `unlocker.log` | only with `--mfg-unlocker`: the unlocker's own log. `opens=` in it counts how often its menu was opened |
 | `others.csv` | once a second: what other programs took from the processor, and which one most |
 | `pm.csv`, `ab.csv` | from PresentMon and MSI Afterburner, if they are there |
 | `shots\` | the pictures |

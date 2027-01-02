@@ -368,6 +368,21 @@ def generation(a):
 def unlocker(): return tequila()/'mfg'/'MFGUnlocker.dll'
 
 
+def menu_closed(folder):
+    """The MFG Unlocker opens its menu over the game at the first start in a folder, and every build is a new one. Its settings say that this was already, as the
+    launcher does it (`MFG_UI_WANTED` in process.rs). Written anew for each run, so that nothing somebody chose in that menu is in the next one."""
+    own = folder/'MFG-Unlocker'/'RTX40MFG-UI.ini'  # its own folder since 1.8; until there is one it takes in what lies beside the program
+    (own if own.is_file() else folder/own.name).write_text('[Overlay]\nFirstLaunchMenuShown=1\n\n[SceneFeed]\nEnabled=0\n', encoding='utf-8')
+
+
+def unlocker_logs(folder): return {f: f.stat().st_mtime_ns for d in (folder, folder/'MFG-Unlocker') for f in d.glob('RTXMFG-*.log') if 'previous' not in f.name}
+
+
+def menu_opened(log):
+    """How often the menu was opened, by the unlocker's own log; None if that does not say."""
+    return max(map(int, re.findall(r'menu\([^)]*\bopens=(\d+)', log.read_text(encoding='utf-8', errors='replace'))), default=None) if log.is_file() else None
+
+
 def given_to(a):
     """The --ini and --set of a command line, as free() wants them."""
     return [(o, v) for o, v in zip(a, a[1:]) if o in ('--ini', '--set')] + [tuple(x.split('=', 1)) for x in a if x.startswith(('--ini=', '--set='))]

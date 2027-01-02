@@ -77,6 +77,13 @@ class Limits(unittest.TestCase):
 
 
 class Generated(unittest.TestCase):
+    def test_the_menu_of_the_unlocker_stays_closed(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); own = d/'MFG-Unlocker'; ini = 'RTX40MFG-UI.ini'; tools.menu_closed(d); self.assertIn('[Overlay]\nFirstLaunchMenuShown=1\n', (d/ini).read_text()); (d/ini).unlink()
+            own.mkdir(); (own/ini).write_text('[Overlay]\nFirstLaunchMenuShown=0\nPinnedFps=1\n'); tools.menu_closed(d); self.assertFalse((d/ini).exists()); self.assertNotIn('Pinned', (own/ini).read_text()); self.assertIn('FirstLaunchMenuShown=1', (own/ini).read_text())
+            (own/'RTXMFG-tequila-1.log').write_text('x menu(state=2 keys=0 opens=0)\ny menu(state=2 keys=1 opens=1)\n'); (own/'RTXMFG-tequila-1.previous.log').touch(); logs = tools.unlocker_logs(d); self.assertEqual([f.name for f in logs], ['RTXMFG-tequila-1.log']); self.assertEqual(tools.menu_opened(*logs), 1)
+            self.assertIsNone(tools.menu_opened(own/'none.log')); (own/'x').write_text('menu(state=2 opens=0)'); self.assertEqual(tools.menu_opened(own/'x'), 0)
+
     def test_generated_frames_and_their_library_only_come_when_asked_for(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(tools, 'tequila', lambda: Path(d)), mock.patch.object(tools, 'cards', lambda: {0: ('NVIDIA GeForce RTX 4070 Ti', 3105, 12282)}):
             self.assertEqual(tools.generation(['--build', 'b']), []); self.assertIn('give --frame-generation', refused(tools.generation, ['--mfg-unlocker']))
