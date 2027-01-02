@@ -2,7 +2,7 @@
 import contextlib, importlib.util, io, json, random, re, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
-import compare, hw, run, tools
+import compare, hw, report, run, system, tools
 
 
 def refused(f, *a):
@@ -298,6 +298,77 @@ class Cards(unittest.TestCase):
         rows = [(t, [6000, 98 if c else 1, 2700 if c else 300, 1300, 60, None, 0, c]) for t in range(5) for c in (0, 1)]
         with mock.patch.object(tools, 'cards', lambda: {0: ('NVIDIA GeForce GT 1030', 1800, 2048), 1: ('NVIDIA GeForce RTX 4070 Ti', 3105, 12282)}): n, got = run.played_on(rows, 'NVIDIA GeForce RTX 4070 Ti')
         self.assertEqual((n, {r[2] for _, r in got}, run.mean([r[5] for _, r in got])), (1, {2700}, None))
+
+
+class System(unittest.TestCase):
+    SAID = dict(cpu=[dict(name='13th Gen Intel(R) Core(TM) i9-13900K', cores=24, threads=32)], ram=[dict(bytes=2**35, speed=4800, kind=34)] * 2, cards=[dict(name='NVIDIA GeForce RTX 4070 Ti', driver='32.0.16.2147', date='2026-11-27')],
+                windows=dict(name='Microsoft Windows 11 Pro', version='26H2', build='26300.1'), hags=2, plan='381b4222-f694-41f0-9685-ff5bb260df2e', board='Dell 03C3Y4', bios=dict(version='1.2'), disk=dict(media='SSD', bus='NVMe'))
+    CARD = {'name': 'NVIDIA GeForce RTX 4070 Ti', 'driver_version': '621.47', 'vbios_version': '95.04', 'memory.total': '12282', 'power.limit': '200.00', 'power.default_limit': '285.00', 'pcie.link.gen.max': '4', 'pcie.link.width.current': '16'}
+
+    def test_the_pc_is_one_table(self):
+        f = dict(system.rows(self.SAID, [self.CARD], [16384.0], (3440, 1440, 144)))
+        self.assertEqual((f['Graphics card'], f['Graphics driver'], f['Resizable BAR']), ('NVIDIA GeForce RTX 4070 Ti, 12 GB', '621.47 (32.0.16.2147, 2026-11-27)', 'on')); self.assertEqual(f['Power limit'], '200 W (default 285 W)')
+        self.assertEqual((f['Processor'], f['Memory'], f['Power plan']), ('13th Gen Intel Core i9-13900K, 24 cores, 32 threads', '64 GB, 2 x 32 GB DDR5, 4800 MT/s', 'Balanced')); self.assertEqual(system.table(list(f.items())).count('\n'), len(f) + 1)
+
+    def test_what_nobody_says_is_not_available(self):
+        self.assertEqual({v for _, v in system.rows({}, [], [], None)}, {system.UNKNOWN})
+        amd = system.rows(dict(cards=dict(name='AMD Radeon RX 9070 XT', driver='32.0.1'), ram=dict(bytes=2**34)), [], [], None); self.assertIn(('Graphics card', 'AMD Radeon RX 9070 XT'), amd); self.assertIn(('Memory', '16 GB, 1 x 16 GB'), amd)
+        two = system.rows(dict(self.SAID, cards=[*self.SAID['cards'], dict(name='Intel(R) UHD Graphics 770', driver='31')]), [self.CARD], [256.0], None); self.assertEqual([v for k, v in two if k == 'Graphics card'], ['NVIDIA GeForce RTX 4070 Ti, 12 GB', 'Intel UHD Graphics 770']); self.assertIn(('Resizable BAR', 'off'), two)
+
+    def test_it_never_asks_whose_pc_it_is(self): self.assertNotRegex(system.ASK, r'(?i)serial|username|registereduser|csname|computername|uuid|\bowner|macaddress')
+
+
+class Report(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); self.data = Path(d.name); (self.data/'run').mkdir()
+        for what in (mock.patch.object(tools, 'DATA', self.data), mock.patch.object(run, 'RESULTS', self.data/'run'), mock.patch.object(report, 'git', lambda *a: '')): what.start(); self.addCleanup(what.stop)
+
+    def made(self, name, fps, vram=8000, build='main-1a2b3c4d5', ini=(), sets=(), **result):
+        d = self.data/'play'/name; d.mkdir(parents=True); t0 = 1798761600; stamp = lambda s: f'2027-01-01T00:{s // 60:02}:{s % 60:02}.000000Z'  # that is 00:00 UTC
+        (d/'outer.log').write_text(f'tequila build version="1.1.0" build="TEQUILA-BUILD-ID:{build};"\nnative         NVIDIA GeForce RTX 4070 Ti, driver 32.0.16.2147, programs\n' + ''.join(f'{stamp(end)}  INFO tequila_pc::scene: scene: score {n}: {round(fps * 30)} frames in 30.0 s, {fps:.1f} fps, 1% low {fps * .8:.1f}, 0.1% low 9.0, median 20.0 ms, 99th percentile 30.0 ms, longest 40.0 ms, over 25 ms: 1\n' for n, end in (('walk', 60), ('drive', 120))))
+        (d/'config.json').write_text(json.dumps(dict(overlay='small', scene='scenes/short/scene.txt', exe=build, ini=list(ini), set=list(sets), free=True, start=f'2027-01-01T00:0{len(list((self.data/"play").iterdir()))}:00', cmd=[]))); (d/'result.json').write_text(json.dumps(dict(valid=True, compare=True) | result))
+        (d/'hw.csv').write_text('t,cpu,cpu_max_thread,ram_used_mib,commit_mib,game_ws_mib,game_private_mib\n' + ''.join(f'{t0 + s}.0,30,70,30000,1,1,20480\n' for s in range(121)))
+        (d/'gpu.csv').write_text(''.join(f'{run.datetime.fromtimestamp(t0 + s):%Y/%m/%d %H:%M:%S}.000, {vram if s >= 30 else 99999}, 97, 2750, 1300, 70, 200.00, 0x0, 4, 0\n' for s in range(121)))
+
+    def six(self, a=50, b=45, **more):
+        for i in (1, 2, 3): self.made(f'main-0101-000000-{i}', a + i / 10); self.made(f'pr-0101-000000-{i}', b + i / 10, build='pr-6e7f8a9b0', **more)
+        (self.data/'run'/'series-0101-000000.log').write_text('\n'.join([f'{n}-0101-000000-{i}: done' for i in (1, 2, 3) for n in ('main', 'pr')] + ['main-0101-000000-0: thrown away, unhandled exception 0xc0000005', '', '===== A: main   B: pr', '']))
+
+    def said(self, *a):
+        o = io.StringIO()
+        with mock.patch.object(sys, 'argv', ['report.py', *a]), contextlib.redirect_stdout(o):
+            if (why := refused(report.main)) not in (None, '0', 'False'): return o.getvalue() + why
+        return o.getvalue()
+
+    def test_a_series_becomes_a_report(self):
+        self.six(vram=9216); t = self.said('0101-000000')
+        self.assertIn('**Result on this PC: worse.** pr against main, fps: -10.0 %', t); self.assertIn('| Runs | main, pr, main, pr, main, pr |', t); self.assertIn('thrown away', t.lower()); self.assertIn('0xc0000005', t)
+        self.assertRegex(t, r'\| Graphics memory, at most \| 7\.81 / 7\.81 / 7\.81 GB \| 9\.00 / 9\.00 / 9\.00 GB \| \+15\.2 % \+/-[\d.]+ \| worse \|'); self.assertRegex(t, r'\| Graphics card busy \|.*no clear difference \|')
+        self.assertEqual(report.unfit(t), []); self.assertIn('Graphics memory, at most: +15.2 %', self.said('series-0101-000000.log', '--primary', 'vram')); self.assertIn('fps in walk', self.said('0101-000000', '--primary', 'fps:walk'))
+        names = [f'{n}-0101-000000-{i}' for n in ('main', 'pr') for i in (1, 2, 3)]; self.assertIn('fps: -10.0 %', self.said(*names[:3], '--', *names[3:], '--title', 'x'))
+
+    def test_it_says_the_same_as_compare(self):
+        for a, b in (([42.7, 41.4, 42.4], [41.3, 41.5, 42.2]), ([38.5, 38.1, 38.7], [34.9, 34.9, 35.0]), ([50, 50], [50, 50.1])):
+            self.assertEqual(report.judged('fps', a, b)[2] == 'no clear difference', abs(compare.mean(a) - compare.mean(b)) <= compare.margin(a, b)); self.assertAlmostEqual(report.margin('fps', a, b), compare.margin(a, b))
+
+    def test_runs_that_agree_by_chance_make_no_difference_of_nothing(self):
+        self.assertEqual(report.judged('vram', [8.50, 8.50], [8.55, 8.55])[2], 'no clear difference'); self.assertEqual(report.judged('vram', [8.50, 8.50], [9.50, 9.50])[2], 'worse')
+        self.assertEqual((report.judged('fps', [50], [60])[2], report.judged('busy', [90, 90], [50, 50])[2], report.judged('fps', [0, 0], [1, 1])), ('', 'less', None))
+
+    def test_what_does_not_belong_together_is_refused(self):
+        self.six(); self.made('bad', 50, valid=False, why='it hung'); self.made('unfit', 50, compare=False, warnings=['too hot']); self.made('other', 50, build='x-123456789'); self.made('opt', 50, ini=['a=b'])
+        for a, why in ((['bad', '--', 'pr-0101-000000-1'], 'it hung'), (['unfit', '--', 'pr-0101-000000-1'], 'too hot'), (['main-0101-000000-1', 'other', '--', 'pr-0101-000000-1'], 'different builds'), (['main-0101-000000-1', 'opt', '--', 'pr-0101-000000-1'], 'different options'), (['main-0101-000000-1', '--', 'main-0101-000000-1'], 'twice'),
+                       (['0101-999999'], 'There is no'), (['0101-000000', '--primary', 'shown'], 'not every run'), (['0101-000000', '--primary', 'busy'], 'one of'), (['0101-000000', '--primary', 'fps:x'], 'the scene has'), (['0101-000000', '--of', 'x'], '--of x'), ([], 'Give one series'), (['a', '--'], 'missing')): self.assertIn(why, self.said(*a), a)
+
+    def test_what_the_sides_differ_in_is_named_without_paths(self):
+        for i in (1, 2): self.made(f'off-{i}', 50, sets=['LARP_X=0']); self.made(f'on-{i}', 50, sets=['LARP_X=1', r'LARP_MODS_DIR=C:\Users\me\mods'])
+        t = self.said('off-1', 'off-2', '--', 'on-1', 'on-2'); self.assertIn('| LARP_X | 0 | 1 |', t); self.assertIn('| LARP_MODS_DIR | not set | mods |', t); self.assertIn('the same build', t); self.assertNotIn('C:\\', t)
+        self.assertIn('not decided', self.said('off-1', '--', 'on-1'))
+
+    def test_what_must_not_be_published_is_found(self):
+        with mock.patch.dict(report.os.environ, USERNAME='mirela', COMPUTERNAME='DESKTOP-X1'):
+            for bad in (r'in C:\DEV\x', r'`D:\games`', r'\\server\share', '/home/me/x', 'by Mirela.', 'on desktop-x1', 'a@b.org', 'ghp_' + 'a' * 20, '{{NUMBER}}', '--build <BUILD>', 'chrome.exe used 7 %', 'GPU-1a2b3c4d-11-22'): self.assertEqual(len(report.unfit('ok\n' + bad)), 1, bad)
+            for good in ('https://github.com/mirela/tequila/pull/1', '@mirela', 'tequila.exe+0x510c644', r'play\pr-1\outer.log', '<details><summary>x', 'ratio 1:2', 'https://x.org/home/a', 'LARP_X=1'): self.assertEqual(report.unfit(good), [], good)
 
 
 GUIDE = tools.ROOT.parent/'docs'/'benchmark.md'

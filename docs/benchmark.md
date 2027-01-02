@@ -504,10 +504,16 @@ Between two equal versions chance still looks like a difference in about one lin
 
 ### What to put into a pull request
 
-- the output of `versions.py` or `compare.py` for `overall`, with its `+/-` and the number of runs;
-- scene, profile, graphics card, processor and driver;
-- the two commits;
+- the output of [`report.py`](#reportpy) for your series: versions, settings, frames, use of the hardware, and the PC;
+- whether the change acted, by the game's log, and whether the picture is the same;
 - what you did not test.
+
+```powershell
+python report.py 0101-213455 --pc --out ..\run\report.md
+python report.py --check ..\run\report.md
+```
+
+`0101-213455` is the time in the name of the saved series. The second command looks for what should not be published, such as paths and names.
 
 ### What cannot be compared
 
@@ -741,6 +747,35 @@ Builds what is missing and measures versions in turn: `python versions.py A B [C
 
 `python compare.py RUN ... [-- RUN ...]`. No options. A run is its name, or its file in `run`. With one group it shows how much the runs differ, with two whether B is faster than A.
 
+### report.py
+
+What two versions or settings did with the hardware, as text for a pull request: `python report.py SERIES`, or `python report.py RUN ... -- RUN ...`. Every number comes from the files of the runs. Runs that do not count are refused, and those a series threw away are named.
+
+| Option | Values | Without it |
+|---|---|---|
+| `--primary` | the measure that decides, see below. One part of the scene: `fps:city-walk` | `fps` |
+| `--of` | the variant to compare with the first, if the series has more than two | |
+| `--title` | the heading | the names of the two sides |
+| `--pc` | adds the table of `system.py` | |
+| `--out` | a file to write it to as well | |
+| `--check` | a finished report. Names every line with a path, a name of this PC or its user, a key, a serial number, another program, or a place nobody filled in | |
+
+| `--primary` | Is | Better |
+|---|---|---|
+| `fps`, `low` | the rendered frames, and their 1 % low | more |
+| `shown` | fps on the screen, only with `--frame-generation` | more |
+| `vram`, `vrammean` | graphics memory, at most and on average | less |
+| `game` | memory of the game, at most | less |
+| `perwatt` | fps for 100 W of the card | more |
+
+Choose it **before** the runs, for what the change is about. The table has more than 20 lines, and by chance alone about one in 20 looks like a difference. Use of the card and the processor, clock, power, temperature, the longest frame and the memory of the whole PC are shown as well, but do not decide: they are neither good nor bad by themselves, or too much chance.
+
+`+/-` is that of `compare.py`. For the hardware it is never less than what runs of one build differed by on the PC the benchmark was tested on, so that two runs that happen to agree do not make a difference of nothing.
+
+### system.py
+
+`python system.py` prints the PC as a table: graphics card, driver, VBIOS, power limit, PCI Express, Resizable BAR, processor, memory with its speed, Windows, power plan, mainboard, disk and screen. `--json` is for programs. It only looks, needs no administrator, and never prints names of the PC or its user, serial numbers or paths. What it cannot find out is `not available`. For a card that is not from NVIDIA that is everything except its name and driver.
+
 ### motion.py
 
 `python motion.py NAME [OPTIONS] "A: OPTIONS" "B: OPTIONS" ...`, with `--windy`, `--night`, `--screen` and `--again`. See [The picture in motion](#the-picture-in-motion). The options of a variant are `--build`, `--profile`, `--resolution`, `--ini`, `--set`, `--frame-generation` and `--mfg-unlocker`.
@@ -869,7 +904,7 @@ In the clone, `benchmark\`:
 | `Start-Benchmark.cmd` | menu and start |
 | `benchmark.ini` | settings of this PC, optional |
 | `run\<name>.log` | the result of a run |
-| `run\series-<time>.log` | the result of a series |
+| `run\series-<time>.log` | the result of a series. `report.py` reads it |
 | `run\motion-<name>.log`, `.txt`, `-<stop>.jpg` | the result of `motion.py` |
 | `bench\scenes\`, `bench\recordings\` | scenes; the known roads and your own recordings |
 | `bench\settings\` | the settings every run starts with |
@@ -922,7 +957,9 @@ In `play\<name>\`:
 | `warm_up`, `waited_for_shaders` | how the run was warmed; milliseconds waited, and drawings left out |
 | `crashed` | the attempts before this one |
 
-Exit codes, for scripts of your own:
+`report.py` ends with 0 if it wrote a report, and with 1 if it refused the runs or `--check` found something.
+
+Exit codes of the others, for scripts of your own:
 
 | Code | `run.py` | `series.py`, `versions.py` | `compare.py` |
 |---|---|---|---|
@@ -1142,6 +1179,7 @@ motion.py ──> play.py                 scenes.py, parts.py ──> scene.txt
 | `play.py` | one start of the game: folder, settings, variables, samples, and when to end it |
 | `series.py`, `versions.py` | the order of runs; what has to be built |
 | `compare.py` | the statistics |
+| `report.py`, `system.py` | a comparison with the use of the hardware, and the PC, as text for a pull request |
 | `motion.py` | pictures of a moving camera |
 | `hw.py`, `ab.py` | samples of processor, memory, other programs and Afterburner |
 | `scenes.py`, `parts.py`, `make_ride.py` | make scenes from recipes and recordings |
@@ -1174,6 +1212,7 @@ Change the script, this document and a test together. `test_bench.py` fails if a
 | a console profile | `PROFILES` and `profile()` in `tools.py`. The settings are read from `launcher\src-tauri\src\settings.rs`, so that both always agree |
 | a warning | `summary()` in `run.py`: `warn` if the run may still be compared, `never` if not |
 | a reason for `NOT VALID` | `held_back()` for limits, `invalid()` for the rest |
+| a line of a report | `MEASURES` in `report.py`, with what is better and how much runs of one build differ. `DECIDE` if it may be the one that decides |
 | a scene | [Scenes](#scenes). Short, Medium and Long stay as they are, or every older result loses its meaning |
 
 To try a change without the game, run the [tests](#tests) and call the script with a build that does not exist, or `versions.py` with `--plan`.
@@ -1197,6 +1236,8 @@ python -m unittest
 ```
 
 Takes seconds, and needs neither the game nor a graphics card. It checks names, options, limits, profiles, cards, the reading of logs, the statistics, the scenes, and that this document has every option and variable.
+
+`report.py` and `system.py` were tried with the saved runs of an RTX 4070 Ti. AMD, Intel and PCs without `nvidia-smi` are simulated only.
 
 For changes of the game's side, in `native`:
 
