@@ -54,35 +54,6 @@ pub(super) trait World {
     /// No new pedestrians or traffic this frame; the title asks again every
     /// frame.
     fn no_population(&self) {}
-    /// Removes what the title may remove (its own pedestrians and traffic)
-    /// within `radius` of `at`.
-    fn clear_area(&self, _at: [f32; 3], _radius: f32) {}
-    /// Where the picture on the screen is taken from; `None` when the world
-    /// cannot say.
-    fn camera(&self) -> Option<[f32; 3]> {
-        None
-    }
-    /// Holds one of the title's controls (named by the joaat hash of its
-    /// name) at `value` for the next frame, as a pad or a key would.
-    fn press(&self, _control: u32, _value: f32) {}
-    /// Puts the player's camera straight behind the player, level.
-    fn camera_behind(&self) {}
-    /// The title shows the player from cameras of its own choice, as it does once nobody has touched the controls for half a minute.
-    fn idle_camera(&self) -> bool {
-        false
-    }
-    /// Has it go back to the player's camera.
-    fn end_idle_camera(&self) {}
-    /// The title is saving.
-    fn saving(&self) -> bool {
-        false
-    }
-    /// Takes the picture from there, whatever the title's cameras do. Asked
-    /// on every tick; `title_cameras` hands it back to them.
-    fn show_from(&self, _pose: &Pose) -> Result<(), String> {
-        Ok(())
-    }
-    fn title_cameras(&self) {}
     /// The title loads the world around there, not around the player, for a view that moves with `speed` (metres a second). Asked on every
     /// tick; `load_around_player` ends it.
     fn load_around(&self, _at: [f32; 3], _speed: [f32; 3]) {}
@@ -112,6 +83,54 @@ pub(super) trait World {
     fn shown(&self) -> bool {
         true
     }
+    /// Removes what the title may remove (its own pedestrians and traffic)
+    /// within `radius` of `at`.
+    fn clear_area(&self, _at: [f32; 3], _radius: f32) {}
+    /// Where the picture on the screen is taken from; `None` when the world
+    /// cannot say.
+    fn camera(&self) -> Option<[f32; 3]> {
+        None
+    }
+    /// Holds one of the title's controls (named by the joaat hash of its
+    /// name) at `value` for the next frame, as a pad or a key would.
+    fn press(&self, _control: u32, _value: f32) {}
+    /// Puts the player's camera straight behind the player, level.
+    fn camera_behind(&self) {}
+    /// The title shows the player from cameras of its own choice, as it does once nobody has touched the controls for half a minute.
+    fn idle_camera(&self) -> bool {
+        false
+    }
+    /// Has it go back to the player's camera.
+    fn end_idle_camera(&self) {}
+    /// The title is saving.
+    fn saving(&self) -> bool {
+        false
+    }
+    /// Takes the picture from there, whatever the title's cameras do. Asked
+    /// on every tick; `title_cameras` hands it back to them.
+    fn show_from(&self, _pose: &Pose) -> Result<(), String> {
+        Ok(())
+    }
+    fn title_cameras(&self) {}
+}
+
+/// How far the picture's camera is from the player, in metres.
+pub(super) fn camera_away(world: &dyn World) -> Option<f32> {
+    let camera = world.camera()?;
+    let player = world.coords(world.player());
+    Some((0..3).map(|i| (camera[i] - player[i]).powi(2)).sum::<f32>().sqrt())
+}
+
+/// A vector as the natives take it: x and y in the first cell, z in the second.
+pub(super) fn vector(at: [f32; 3]) -> [u64; 2] {
+    [u64::from(at[0].to_bits()) | u64::from(at[1].to_bits()) << 32, u64::from(at[2].to_bits())]
+}
+
+/// Cells holding `values`, the rest 0.
+pub(super) fn cells(values: &[u64]) -> Cells {
+    let mut c = Cells([0; 16]);
+    c.0[..values.len()].copy_from_slice(values);
+    c
 }
 
 /// The title's random generator (multiply with carry), by its first bytes, and the three states the crowd and the traffic are drawn from: the main
@@ -145,25 +164,6 @@ pub(super) fn seed_random(base: usize, seed: u64) -> bool {
         unsafe { ((base + state) as *mut u64).write_volatile(value) };
     }
     true
-}
-
-/// How far the picture's camera is from the player, in metres.
-pub(super) fn camera_away(world: &dyn World) -> Option<f32> {
-    let camera = world.camera()?;
-    let player = world.coords(world.player());
-    Some((0..3).map(|i| (camera[i] - player[i]).powi(2)).sum::<f32>().sqrt())
-}
-
-/// A vector as the natives take it: x and y in the first cell, z in the second.
-pub(super) fn vector(at: [f32; 3]) -> [u64; 2] {
-    [u64::from(at[0].to_bits()) | u64::from(at[1].to_bits()) << 32, u64::from(at[2].to_bits())]
-}
-
-/// Cells holding `values`, the rest 0.
-pub(super) fn cells(values: &[u64]) -> Cells {
-    let mut c = Cells([0; 16]);
-    c.0[..values.len()].copy_from_slice(values);
-    c
 }
 
 impl World for Natives<'_> {
@@ -243,40 +243,6 @@ impl World for Natives<'_> {
             self.call(native, &mut cells(&[u64::from(0f32.to_bits())]), 1, 0);
         }
     }
-    /// The vector in two cells, then the radius and the flag (`0x0B5C0583`,
-    /// the one seen to clear vehicles).
-    fn clear_area(&self, at: [f32; 3], radius: f32) {
-        let v = vector(at);
-        self.call(Native::ClearArea, &mut cells(&[v[0], v[1], u64::from(radius.to_bits()), 0x0B5C_0583]), 4, 0);
-    }
-    /// The handler writes the whole vector register: x and y, then z.
-    fn camera(&self) -> Option<[f32; 3]> {
-        let r = self.call(Native::GetFinalRenderedCamCoord, &mut cells(&[]), 0, 2);
-        Some([f32::from_bits(r.0[0] as u32), f32::from_bits((r.0[0] >> 32) as u32), f32::from_bits(r.0[1] as u32)])
-    }
-    /// The control set (0 is the player's), the control's hash, the value. A
-    /// control the title does not know or has switched off is left alone.
-    fn press(&self, control: u32, value: f32) {
-        self.call(Native::SetControlValueNextFrame, &mut cells(&[0, u64::from(control), u64::from(value.to_bits())]), 3, 1);
-    }
-    fn camera_behind(&self) {
-        self.call(Native::ResetGameplayCam, &mut cells(&[]), 0, 0);
-    }
-    fn idle_camera(&self) -> bool {
-        self.call(Native::IsIdleCam, &mut cells(&[]), 0, 1).0[0] & 0xFF != 0
-    }
-    fn end_idle_camera(&self) {
-        self.call(Native::EndIdleCam, &mut cells(&[]), 0, 0);
-    }
-    fn saving(&self) -> bool {
-        self.call(Native::IsSaveInProgress, &mut cells(&[]), 0, 1).0[0] & 0xFF != 0
-    }
-    fn show_from(&self, pose: &Pose) -> Result<(), String> {
-        camera::show(self, pose)
-    }
-    fn title_cameras(&self) {
-        camera::end();
-    }
     /// Two vectors, of two cells each.
     fn load_around(&self, at: [f32; 3], speed: [f32; 3]) {
         let (a, v) = (vector(at), vector(speed));
@@ -329,6 +295,40 @@ impl World for Natives<'_> {
     /// One weather, the other, how much of the other, a flag.
     fn weather_is(&self, hash: u32) {
         self.call(Native::SetCurrWeatherState, &mut cells(&[u64::from(hash), u64::from(hash), 0, 1]), 4, 0);
+    }
+    /// The vector in two cells, then the radius and the flag (`0x0B5C0583`,
+    /// the one seen to clear vehicles).
+    fn clear_area(&self, at: [f32; 3], radius: f32) {
+        let v = vector(at);
+        self.call(Native::ClearArea, &mut cells(&[v[0], v[1], u64::from(radius.to_bits()), 0x0B5C_0583]), 4, 0);
+    }
+    /// The handler writes the whole vector register: x and y, then z.
+    fn camera(&self) -> Option<[f32; 3]> {
+        let r = self.call(Native::GetFinalRenderedCamCoord, &mut cells(&[]), 0, 2);
+        Some([f32::from_bits(r.0[0] as u32), f32::from_bits((r.0[0] >> 32) as u32), f32::from_bits(r.0[1] as u32)])
+    }
+    /// The control set (0 is the player's), the control's hash, the value. A
+    /// control the title does not know or has switched off is left alone.
+    fn press(&self, control: u32, value: f32) {
+        self.call(Native::SetControlValueNextFrame, &mut cells(&[0, u64::from(control), u64::from(value.to_bits())]), 3, 1);
+    }
+    fn camera_behind(&self) {
+        self.call(Native::ResetGameplayCam, &mut cells(&[]), 0, 0);
+    }
+    fn idle_camera(&self) -> bool {
+        self.call(Native::IsIdleCam, &mut cells(&[]), 0, 1).0[0] & 0xFF != 0
+    }
+    fn end_idle_camera(&self) {
+        self.call(Native::EndIdleCam, &mut cells(&[]), 0, 0);
+    }
+    fn saving(&self) -> bool {
+        self.call(Native::IsSaveInProgress, &mut cells(&[]), 0, 1).0[0] & 0xFF != 0
+    }
+    fn show_from(&self, pose: &Pose) -> Result<(), String> {
+        camera::show(self, pose)
+    }
+    fn title_cameras(&self) {
+        camera::end();
     }
 }
 
@@ -479,6 +479,13 @@ mod tests {
     }
 
     #[test]
+    fn cells_hold_the_values_and_then_zeros() {
+        let c = cells(&[7, 8, 9]);
+        assert_eq!(&c.0[..4], &[7, 8, 9, 0]);
+        assert!(c.0[3..].iter().all(|&v| v == 0));
+    }
+
+    #[test]
     fn a_seed_gives_the_same_states_and_none_that_a_generator_stays_in() {
         assert_eq!(states(7), states(7));
         for seed in 0..10_000 {
@@ -486,12 +493,5 @@ mod tests {
             assert!(of.iter().all(|v| *v as u32 != 0 && v >> 32 != 0), "{seed}");
             assert!(of[0] != of[1] && of[1] != of[2] && of != states(seed + 1), "{seed}");
         }
-    }
-
-    #[test]
-    fn cells_hold_the_values_and_then_zeros() {
-        let c = cells(&[7, 8, 9]);
-        assert_eq!(&c.0[..4], &[7, 8, 9, 0]);
-        assert!(c.0[3..].iter().all(|&v| v == 0));
     }
 }
