@@ -6,7 +6,7 @@ It measures the **native version** of Tequila. It lives in the folder [`benchmar
 
 **Part A, getting started:** [In short](#in-short) · [Context](#context) · [What you need](#what-you-need) · [Set up](#set-up) · [Build](#build)
 
-**Part B, using it:** [Run it](#run-it) · [Read the result](#read-the-result) · [Use cases](#use-cases) · [Compare fairly](#compare-fairly) · [Frame generation](#frame-generation) · [The picture in motion](#the-picture-in-motion) · [Scenes](#scenes)
+**Part B, using it:** [Run it](#run-it) · [Read the result](#read-the-result) · [Use cases](#use-cases) · [Compare fairly](#compare-fairly) · [Frame generation](#frame-generation) · [The picture in motion](#the-picture-in-motion) · [Scenes](#scenes) · [With an AI agent](#with-an-ai-agent)
 
 **Part C, looking things up:** [Options](#options) · [What is switched off, and why](#what-is-switched-off-and-why) · [What the benchmark sets itself](#what-the-benchmark-sets-itself) · [Limits outside Tequila](#limits-outside-tequila) · [Files and exit codes](#files-and-exit-codes) · [Troubleshooting](#troubleshooting) · [Known problems](#known-problems) · [Scenario matrix](#scenario-matrix)
 
@@ -35,6 +35,7 @@ Which part do I need?
 | reviewing somebody's numbers | [Read the result](#read-the-result), [Compare fairly](#compare-fairly), [Scenario matrix](#scenario-matrix) |
 | changing the benchmark | [Part D](#part-d-changing-it) |
 | stuck | [Troubleshooting](#troubleshooting) |
+| an AI agent, or working with one | [With an AI agent](#with-an-ai-agent) |
 
 ## Context
 
@@ -665,6 +666,26 @@ python scenes.py new my-storm --from my-way --begin 0 --end 60 weather=sunny "at
 
 A scene needs at least one `measure` or `zone`, and every name only once. Save it as UTF-8 without a mark at the beginning (BOM).
 
+## With an AI agent
+
+The skill [`benchmark-pr`](../.agents/skills/benchmark-pr/SKILL.md) makes agents test a pull request in one and the same way: read the code and what the author claims, state hypotheses, plan scenarios and settings, measure against `main`, and write the report. Ask for it in your own words:
+
+> Benchmark pull request 450 and tell me what it does to fps and graphics memory.
+
+| Agent | Finds it in | Tried |
+|---|---|---|
+| Claude Code | `.claude\skills`, a pointer to the skill | steps 1 to 5, told to read the file. Not whether it finds it by itself |
+| Cursor, GitHub Copilot, Devin | `.agents\skills`, by their documentation | no |
+| any other | tell it: "read `.agents/skills/benchmark-pr/SKILL.md` and follow it" | no |
+
+Agents that look into both folders may list it twice. Either one will do.
+
+**You are asked twice.** Before anything is built: the agent shows what the code does, what is risky in it, and how long your PC is taken. Before anything is published: it shows the whole report. Without your yes it does neither.
+
+**An agent in the cloud cannot measure**, as it has neither the game nor your card. It makes the test plan, and somebody with the game goes on from there, with or without an agent.
+
+The plan and the report are saved in `benchmark\run`, which git ignores.
+
 ---
 
 # Part C: looking things up
@@ -1212,6 +1233,7 @@ Change the script, this document and a test together. `test_bench.py` fails if a
 | a console profile | `PROFILES` and `profile()` in `tools.py`. The settings are read from `launcher\src-tauri\src\settings.rs`, so that both always agree |
 | a warning | `summary()` in `run.py`: `warn` if the run may still be compared, `never` if not |
 | a reason for `NOT VALID` | `held_back()` for limits, `invalid()` for the rest |
+| a step for agents | `.agents\skills\benchmark-pr`. Keep `name` and `description` the same in `.claude\skills\benchmark-pr`. Only the fields of the [open format](https://agentskills.io/specification), and no tool that only one agent has |
 | a line of a report | `MEASURES` in `report.py`, with what is better and how much runs of one build differ. `DECIDE` if it may be the one that decides |
 | a scene | [Scenes](#scenes). Short, Medium and Long stay as they are, or every older result loses its meaning |
 
@@ -1224,7 +1246,7 @@ To try a change without the game, run the [tests](#tests) and call the script wi
 3. **Say it before, not after.** A mistake that can be seen in the command is an error before minutes are spent.
 4. **No number without its doubt.** If something may have changed it, the result says so. If it did, the run does not count.
 5. **Nothing stays open.** Whatever a script starts ends with it, also after Ctrl+C.
-6. **Foreign code only after it was read.** A pull request is never built without `--reviewed`.
+6. **Foreign code only after it was read.** A pull request is never built without `--reviewed`, and no agent gives that by itself.
 7. **The same input, the same scene.** No random numbers without a seed.
 8. **Do not claim what was not seen.** Keep the [matrix](#scenario-matrix) honest.
 

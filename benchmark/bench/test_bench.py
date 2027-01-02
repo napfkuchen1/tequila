@@ -416,4 +416,52 @@ class Guide(unittest.TestCase):
                 if at: self.assertIn(at, anchors(there.read_text(encoding='utf-8')), f'{file.name}: {to}')
 
 
+SKILL = tools.ROOT.parent/'.agents'/'skills'/'benchmark-pr'
+
+
+@unittest.skipUnless(SKILL.is_dir(), 'without the skill for agents')
+class Skill(unittest.TestCase):
+    """The skill says what the scripts do. An agent would follow a wrong line to the letter."""
+    def setUp(self):
+        self.files = {f.relative_to(SKILL).as_posix(): f.read_text(encoding='utf-8') for f in SKILL.rglob('*.md')}; self.all = '\n'.join(self.files.values())
+        self.pointer = SKILL.parents[2]/'.claude'/'skills'/'benchmark-pr'/'SKILL.md'
+
+    def head(self, text):
+        m = re.match(r'---\n(.*?)\n---\n', text, re.S); self.assertTrue(m); return dict(l.split(': ', 1) for l in m[1].splitlines() if re.match(r'[a-z-]+: ', l)), re.findall(r'(?m)^([\w-]+):', m[1])
+
+    def test_it_keeps_to_the_open_format(self):
+        h, keys = self.head(self.files['SKILL.md']); self.assertEqual(h['name'], SKILL.name); self.assertRegex(h['name'], r'^[a-z0-9]+(-[a-z0-9]+)*$'); self.assertLessEqual(len(h['description']), 1024); self.assertLessEqual(len(h['compatibility']), 500)
+        self.assertLessEqual(set(keys), {'name', 'description', 'license', 'compatibility', 'metadata'}); self.assertLess(self.files['SKILL.md'].count('\n'), 500)
+        for v in h.values(): self.assertNotRegex(v, r': | #', 'YAML would read this as something else')
+
+    def test_the_pointer_is_the_same_skill(self):
+        text = self.pointer.read_text(encoding='utf-8'); there, here = self.head(text)[0], self.head(self.files['SKILL.md'])[0]; self.assertEqual(there, {k: here[k] for k in ('name', 'description')})
+        for to in re.findall(r'\]\(([^)\s]+)\)', text): self.assertEqual((self.pointer.parent/to).resolve(), (SKILL/'SKILL.md').resolve())
+
+    def test_its_links_lead_somewhere(self):
+        for name, text in self.files.items():
+            for to in re.findall(r'\]\(([^)\s{]+)\)', text):
+                if not to.startswith('http'): self.assertTrue(((SKILL/name).parent/to).resolve().exists(), f'{name}: {to}')
+
+    def test_its_commands_are_those_of_the_scripts(self):
+        calls = [l for l in re.findall(r'(?m)^(?:python .+)$|`(python [^`]+)`', self.all) if l] + re.findall(r'(?m)^python .+$', self.all); self.assertGreater(len(calls), 5)
+        for c in calls:
+            script = c.split()[1]; code = (tools.BENCH/script).read_text(encoding='utf-8')
+            for o in re.findall(r'(?<![\w-])--[a-z][a-z-]+', c): self.assertIn(o, code + (run.__doc__ if script == 'series.py' else '') + ('--set' if script == 'series.py' else ''), c)
+        code = '\n'.join(f.read_text(encoding='utf-8') for f in tools.BENCH.glob('*.py') if f != Path(__file__).resolve())
+        self.assertEqual([o for o in sorted(set(re.findall(r'(?<![\w-])--[a-z][a-z-]+', self.all))) if o not in code and o != '--comments'], [])  # that one is of gh
+
+    def test_it_names_measures_and_profiles_there_are(self):
+        table = self.files['references/scenarios.md'].split('## Settings by kind of change')[1].split('\n- ')[0]; cells = [l.split('|') for l in table.splitlines() if l.startswith('| ') and '|---' not in l][1:]; self.assertGreater(len(cells), 6)
+        for c in cells:
+            self.assertTrue(named := re.findall(r'`([a-z]+)(?::[\w-]+)?`', c[3]), c); self.assertLessEqual(set(named), set(report.DECIDE), c)
+            self.assertLessEqual(set(re.findall(r'(?:series-[sx]|ps5-pro(?:-rt)?)', c[2])), set(tools.PROFILES))
+
+    def test_a_template_nobody_filled_in_cannot_be_published(self):
+        for name in ('assets/report.md', 'assets/test-plan.md'): self.assertGreater(len(report.unfit(self.files[name])), 10, name); self.assertEqual(report.unfit(re.sub(r'\{\{.*?\}\}', 'x', self.files[name])), [], name)
+
+    def test_a_person_is_asked_before_building_and_before_publishing(self):
+        text = self.files['SKILL.md']; at = [text.index(x) for x in ('### 5. Plan', '### Gate A', '### 6. Build and measure', '### 9. Write the report', '### Gate B', '### 10. Afterwards')]; self.assertEqual(at, sorted(at)); self.assertNotIn('--reviewed', text[text.index('## Steps'):at[1]])
+
+
 if __name__ == '__main__': unittest.main()
