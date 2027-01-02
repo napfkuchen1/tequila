@@ -231,6 +231,12 @@ class Scenes(unittest.TestCase):
             self.assertIn('t.txt, w.txt', refused(run.named, 'x', steps)); [(f.parent/n).write_text('car 1\n0 0 0 0 0 0 0\n' * 3) for n in ('t.txt', 'w.txt')]; self.assertEqual(run.named('x', steps), [('t.txt', 3)])
             for enc in ('utf-8-sig', 'utf-16'): f.write_text(steps, encoding=enc); self.assertIn('UTF-8', refused(run.named, 'x', steps))
 
+    def test_a_scene_given_as_a_path_can_be_marked_as_played(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(tools, 'DATA', Path(d)):
+            self.assertEqual(run.warm_mark('b', 'short'), Path(d)/'cache-b'/'warm-short')
+            marks = [run.warm_mark('b', s) for s in ('C:/my scenes/long', r'D:\my scenes\long', '../long', 'long')]; self.assertEqual(len(set(marks)), 4)
+            for m in marks: self.assertEqual(m.parent, Path(d)/'cache-b'); m.parent.mkdir(exist_ok=True); m.touch(); self.assertTrue(m.exists())
+
     def test_a_scene_without_a_result_is_not_started(self):
         for bad in ('wait 1', 'measure all 10', 'measure a 10\nzone a'): self.assertTrue(refused(run.parts_of, 'x', bad), bad)
         self.assertEqual(run.parts_of('x', 'measure a.1 10\n zone b\n# measure c 1'), ['a.1', 'b'])
