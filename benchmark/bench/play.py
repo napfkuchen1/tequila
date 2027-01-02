@@ -116,19 +116,19 @@ native = S/a.build/'native'; logs = {}
 if a.mfg_unlocker and native.is_dir(): tools.menu_closed(native); logs = tools.unlocker_logs(native)
 proc = subprocess.Popen(cmd, env=e, stdout=open(out/'outer.log', 'w'), stderr=subprocess.STDOUT)
 smi = SMI and subprocess.Popen([SMI, '--query-gpu=' + ','.join(fields), '--format=csv,noheader,nounits', '-l', '1'], stdout=open(out/'gpu.csv', 'w'))
-pm = PM and subprocess.Popen([PM, '--output_file', str(out/'pm.csv'), '--session_name', 'teqbench', '--stop_existing_session', '--no_console_stats', '--date_time', '--exclude', 'dwm.exe', '--timed', str(int(a.minutes * 60)), '--terminate_after_timed'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+pm = PM and subprocess.Popen([PM, '--output_file', str(out/'pm.csv'), '--session_name', 'teqbench', '--stop_existing_session', '--no_console_stats', '--date_time', '--exclude', 'dwm.exe', '--timed', str(int(a.minutes * 60) + 7200), '--terminate_after_timed'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 hw_stop = hw.start(out/'hw.csv', game_pid)
 import ab; ab_stop = ab.start(out/'ab.csv')
 # A session of PresentMon outlives its program.
 if PM: import atexit; atexit.register(subprocess.run, [PM, '--session_name', 'teqbench', '--terminate_existing_session'], capture_output=True)
-log = title/'logs'/'tequila-native.log'; done = 0; car = False; seen_front = 0; lost = 0; last_ev = t0; why = 'ended by itself'; measuring = False; up = None; last_look = 0; dark = 0; looks = []; away = 0; heard = t0
+log = title/'logs'/'tequila-native.log'; done = 0; car = False; seen_front = 0; lost = 0; last_ev = t0; why = 'ended by itself'; measuring = False; up = None; last_look = 0; dark = 0; looks = []; away = 0; heard = t0; began = None; said = 0
 while proc.poll() is None:
     time.sleep(.02 if a.burst else .2); now = clock()
     if burst_at and now >= burst_at: (out/'burst'/'now').touch(); burst_at = 0
     f = front(seen_front < 40)
     if f: seen_front += .2
     elif f is False: lost += .2; away += .2 if up else 0
-    if now - t0 > a.minutes * 60: why = 'time is up'; break
+    if began and now - began > a.minutes * 60: why = 'time is up'; break
     if measuring and f and now - last_look > 10:
         last_look = now
         try: v = screen_light()
@@ -136,6 +136,9 @@ while proc.poll() is None:
         if v is not None: looks.append(v); dark = dark + 1 if v < 3 else 0
         if dark >= 3: why = 'SCREEN BLACK for three looks'; break
     if up and now - up > 40: why = 'HANG: the title has said nothing for 40 s'; break
+    if not began:  # shaders and pipelines are made before the game has a log of its own, which takes a quarter of an hour and more: that it goes on is said here
+        size = (out/'outer.log').stat().st_size
+        if size != said: said = size; heard = now
     if not up and now - heard > 600: why = 'the game never got into the world: its log has said nothing for 10 minutes'; break
     if now - last_ev > 15:
         last_ev = now; ev = driver_events(t0)
@@ -144,7 +147,7 @@ while proc.poll() is None:
         with open(log, 'rb') as fh: fh.seek(done); new = fh.read()
     except OSError: continue
     new = new[:new.rfind(b'\n') + 1]; done += len(new)
-    if new: heard = now
+    if new: heard = now; began = began or now
     if new and (up or b'scene: the world is up' in new): up = now
     for l in new.decode('utf-8', 'replace').splitlines():
         if 'scene:' in l or 'input script' in l: print(f'{now - t0:6.0f}s', l.split('INFO ')[-1][:200], flush=True)
