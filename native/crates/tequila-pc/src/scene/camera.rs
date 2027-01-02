@@ -276,7 +276,7 @@ pub(super) fn show(n: &Natives<'_>, pose: &Pose) -> Result<(), String> {
     if taken(&mut ours.off, there, away) {
         if there {
             drop(kept);
-            end();
+            end(n);
             kept = OURS.lock().unwrap_or_else(PoisonError::into_inner);
         }
         *kept = Some(Ours::new(n, pose)?);
