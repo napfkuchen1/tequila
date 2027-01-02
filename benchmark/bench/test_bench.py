@@ -52,6 +52,11 @@ class Limits(unittest.TestCase):
             with mock.patch.object(tools, 'driver_limits', lambda: driver), mock.patch.object(tools, 'rivatuner_limit', lambda: riva):
                 why = refused(tools.outside); self.assertIn(said, why) if said else self.assertIsNone(why)
 
+    def test_the_unlockers_first_menu_stays_closed_and_settings_stay(self):
+        with tempfile.TemporaryDirectory() as d:
+            at = Path(d)/'native'/'MFG-Unlocker'/'RTX40MFG-UI.ini'; tools.no_first_menu(d); self.assertIn('FirstLaunchMenuShown=1', at.read_text())
+            at.write_text('[Overlay]\nmine=1\n'); tools.no_first_menu(d); self.assertEqual(at.read_text(), '[Overlay]\nmine=1\n')
+
     def test_rivatuner_counts_only_while_it_runs_and_the_game_before_all_programs(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(tools, 'FILES86', Path(d)):
             at = Path(d)/'RivaTuner Statistics Server'/'Profiles'; at.mkdir(parents=True); (at/'Global').write_text('[Framerate]\nLimit=114\nLimitDenominator=1\nLimitTime=0\n')

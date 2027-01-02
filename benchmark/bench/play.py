@@ -50,7 +50,7 @@ e |= dict(LARP_DATA_DIR=str(out/'data'), LARP_CACHE_DIR=str(S/'cache'), LARP_MOD
     LARP_RESOLUTION=a.resolution, LARP_SUBRENDER_WORKERS='auto', LARP_LAZY_PIPELINES='0', LARP_PERF_OVERLAY={'off': '0', 'small': 'mini', 'full': '1'}[a.overlay], LARP_WEATHER_FIX='1', LARP_DS_SPEAKER='0',
     LARP_STREAMLINE_DIR=str(teq/'streamline'), LARP_SHADER_REPLACE=str(shaders),
     LARP_SKIP_START='1', LARP_SCENE=str(Path(a.scene).resolve()), LARP_SCENE_SHOTS=str(shots), LARP_SCENE_END='quit', LARP_SCENE_CURTAIN='1', LARP_INPUT_SCRIPT=str(pad), LARP_NO_PADS='1', **tools.FREE_SET)
-if a.mfg_unlocker: e['LARP_MFG_UNLOCKER'] = str(tools.unlocker())
+if a.mfg_unlocker: e['LARP_MFG_UNLOCKER'] = str(tools.unlocker()); tools.no_first_menu(S/a.build)
 if a.burst: e |= dict(LARP_CAPTURE=str(out/'burst'), LARP_CAPTURE_FULLRES='1', LARP_CAPTURE_FRAMES=str(a.burst))
 own = dict(kv.split('=', 1) for kv in a.set)
 if 'LARP_MODS_DIR' in own: del e['LARP_NO_MODS']  # mods are what is measured then

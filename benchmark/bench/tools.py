@@ -371,6 +371,12 @@ def generation(a):
 def unlocker(): return tequila()/'mfg'/'MFGUnlocker.dll'
 
 
+def no_first_menu(build):
+    """The MFG Unlocker opens its menu over the picture at the first start of every new build. Here it is told that this has been. Settings that are there stay."""
+    at = Path(build)/'native'/'MFG-Unlocker'/'RTX40MFG-UI.ini'
+    if not at.exists(): at.parent.mkdir(parents=True, exist_ok=True); at.write_text('[Overlay]\nFirstLaunchMenuShown=1\n')
+
+
 def given_to(a):
     """The --ini and --set of a command line, as free() wants them."""
     return [(o, v) for o, v in zip(a, a[1:]) if o in ('--ini', '--set')] + [tuple(x.split('=', 1)) for x in a if x.startswith(('--ini=', '--set='))]
