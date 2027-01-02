@@ -288,6 +288,11 @@ def parts_of(scene, steps):
     return names
 
 
+def warm_mark(build, scene):
+    """The file that says that a build has played a scene. A scene can be a path too, which is no name for a file."""
+    return tools.DATA/f'cache-{build}'/('warm-' + re.sub(r'[^\w.-]+', '_', scene))
+
+
 def named(scene, steps):
     """[(file, its vehicles)] of every `traffic` of a scene. A file that is not there, or a scene in a form the game does not read, would cost minutes before it is said."""
     folder = here/'scenes'/scene; b = (folder/'scene.txt').read_bytes()
@@ -345,7 +350,7 @@ def main():
     RESULTS.mkdir(parents=True, exist_ok=True)
     tools.game(); tools.tequila()  # what is missing is asked for here, play.py cannot
     if '--no-save' not in a and not tools.save(): sys.exit(f'There is no save. Play the prologue once in the ordinary Tequila ({tools.tequila()}) and save, or name a Tequila that has one in benchmark.ini (tequila = FOLDER)')
-    mark = tools.DATA/f'cache-{build}'/f'warm-{scene}'; warm = warm or not never and not mark.exists()
+    mark = warm_mark(build, scene); warm = warm or not never and not mark.exists()
     room(build, warm)
     print(f'Running {scene} on {build} as {tools.PROFILES[profile]}: about {(1 + warm) * (MINUTES.get(scene) or round((max(at, default=0) + 150) / 60))} minutes{", warm-up and measurement" if warm else ""}. Please do not touch the PC until the result appears.', flush=True)
     def played(first, again):

@@ -220,7 +220,7 @@ Or from the folder `benchmark`, with the scene first:
 | Scene | Measured | Takes about | Content |
 |---|---|---|---|
 | `short` | 1 min | 2 min | on foot at night past a police scene and the bars, then a highway drive at sunset |
-| `medium` | 3 min | 6 min | Short, and heavy rain, fog, a camera flight and explosions |
+| `medium` | 3 min | 6 min | Short, and heavy rain, fog, a camera flight and explosions. See [Known problems](#known-problems) |
 | `long` | 7 min | 11 min | Medium, and a sandstorm and changing weather in city and country. See [Known problems](#known-problems) |
 
 **To break it off** press Ctrl+C, or close the window. The game is closed with it, and the run does not count.
@@ -1172,7 +1172,16 @@ Look for the words of the message. `...` stands for what differs.
 
 Seen on one PC (RTX 4070 Ti, i9-13900K, Windows 11, `main` at `156812b6`, 2027-01-01) in 59 runs.
 
-**Long stops after its first part.** The game does not make the car of the player after the 119 vehicles of its `city-walk`: in 0 of 5 tries. After the 97 of Short it came in 50 of 50. Before the update to v1.1.0, all 11 parts of Long ran on another PC (RTX 2080). What decides it is not known; a limit of the game is likely, but not proven. Medium has 104 vehicles there and was not tried. Until it is solved, use Short, or Medium if it runs on your PC.
+**Medium and Long stop after their first part.** The game does not make the car of the player after the traffic of their `city-walk`:
+
+| `city-walk` of | Vehicles | The car came |
+|---|---|---|
+| Short | 97 | in 50 of 50 tries |
+| Medium | 104 | in 0 of 2 |
+| Long | 119 | in 0 of 7 |
+| Long, with the `city-walk-traffic.txt` of Short | 97 | in 1 of 1, and all 11 parts were measured (2027-01-02) |
+
+So the other parts work, and the traffic of this one decides. It is not simply the number of vehicles: in later parts of Long the car came beside up to 113. The cause is not known. Before the update to v1.1.0, all 11 parts of Long ran on another PC (RTX 2080). Until it is solved, use Short.
 
 **The game crashes now and then**, in 6 of the 59 runs, never with a problem of the driver. The run is repeated by itself. The place is in `outer.log`:
 
@@ -1216,7 +1225,7 @@ What was tried, and how. *Real*: in the game. *Simulated*: the real scripts with
 | `--record`, `--screen` | no | only that they are refused without ffmpeg |
 | a scene of your own, from a recording | no | yes |
 | a new way with `--start` and `--points` | no | only up to the start of the game |
-| Medium | only as a part of Long | yes |
+| Medium | stops after its first part, see [Known problems](#known-problems). Its other parts ran as parts of Long | yes |
 
 ### Scenarios by area
 
