@@ -281,6 +281,14 @@ def card():
     mib, which = max(found); return 'intel' if 'ven_8086' in which else 'amd' if 'ven_1002' in which else '', False, mib
 
 
+def driver_number(card, windows):
+    """A driver as its maker calls it: NVIDIA's 621.47 is 32.0.16.2147 for Windows, and so in the game's log. The launcher has the same rule (sessions.rs). Other makers' numbers stay."""
+    part = windows.split('.')
+    if 'nvidia' not in card.lower() or len(part) != 4 or not all(p.isdigit() for p in part): return windows
+    last = (part[2] + part[3].zfill(4))[-5:]
+    return f'{last[:3]}.{last[3:]}' if len(last) == 5 else windows
+
+
 def upscaler(text):
     """What drew the pictures, by the log of a run: name, mode, preset, the size the game drew and the size it was made into, the screen, and all of it as
     one line, `DLSS Balanced (E) 1488x832 > 2560x1440`. Two runs with the same mode differ in the work if their output does."""

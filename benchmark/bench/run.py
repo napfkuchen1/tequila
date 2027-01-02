@@ -121,7 +121,7 @@ def summary(name, build, scene, text, looked, overlay, asked, fg=None, unlocker=
     up = tools.upscaler(text); wait = tools.waited(text); cold = tools.cold(text)
     say('', '=' * 78, f'TEQUILA BENCHMARK   {scene}   {time.strftime("%Y-%m-%d %H:%M")}', '=' * 78,
         f'Build       {find(r"TEQUILA-BUILD-ID:([^;]+)") or "?"}   (folder {build})',
-        f'Graphics    {find(r"(?m)^native +(.+?), driver") or "?"}, driver {find(r", driver ([0-9.]+)") or "?"}',
+        f'Graphics    {(graphics := find(r"(?m)^native +(.+?), driver") or "?")}, driver {tools.driver_number(graphics, find(r", driver ([0-9.]+)") or "?")}',
         f'Processor   {find(r"the PC: (.+?), [0-9]+ threads") or "?"}',
         f'Memory      {find(r"; ([0-9.]+ GiB) of memory") or "?"}',
         f'Upscaler    {up["line"]}   (what the game drew > what it made of it)',

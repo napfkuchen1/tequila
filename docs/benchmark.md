@@ -264,7 +264,7 @@ It appears on the screen and is saved to `benchmark\run\<name>.log`. This is a r
 
 ```text
 Build       c-8de67401d   (folder build-c-8de67401d)
-Graphics    NVIDIA GeForce RTX 4070 Ti, driver 32.0.16.2147
+Graphics    NVIDIA GeForce RTX 4070 Ti, driver 621.47
 Processor   13TH GEN INTEL CORE I9-13900K
 Memory      63.7 GiB
 Upscaler    DLSS Balanced (E) 1488x832 > 2560x1440   (what the game drew > what it made of it)
@@ -1118,7 +1118,7 @@ Seen on one PC (RTX 4070 Ti, i9-13900K, Windows 11, `main` at `156812b6`, 2027-0
 
 Now the scene reads how full the list is. If a car has to wait for a place, recorded vehicles go that the part does not need, until it has one and eight more are free, because the game's own cars want places in the same moment. `outer.log` says so: `140 of the title's 150 places for cars are taken`. In Short none has to go, and its results stay comparable: 56.2 and 56.4 fps with this, 56.2 and 56.3 without. `LARP_SCENE_ROOM=0` switches it off, to compare.
 
-With it, Medium and Long play to the end here, twice each (a warm-up and a run that counts), with all vehicles there as each part begins. Profile Series S, 2560x1440, DLSS Balanced, driver 32.0.16.2147, one measured run each:
+With it, Medium and Long play to the end here, twice each (a warm-up and a run that counts), with all vehicles there as each part begins. Profile Series S, 2560x1440, DLSS Balanced, driver 621.47, one measured run each:
 
 | Scene | Vehicles taken away | The car is there after | fps | 1 % low | Card busy | Graphics memory | Processor busy | Memory in use |
 |---|---|---|---|---|---|---|---|---|

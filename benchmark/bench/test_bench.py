@@ -323,8 +323,13 @@ class System(unittest.TestCase):
 
     def test_the_pc_is_one_table(self):
         f = dict(system.rows(self.SAID, [self.CARD], [16384.0], (3440, 1440, 144)))
-        self.assertEqual((f['Graphics card'], f['Graphics driver'], f['Resizable BAR']), ('NVIDIA GeForce RTX 4070 Ti, 12 GB', '621.47 (32.0.16.2147, 2026-11-27)', 'on')); self.assertEqual(f['Power limit'], '200 W (default 285 W)')
+        self.assertEqual((f['Graphics card'], f['Graphics driver'], f['Resizable BAR']), ('NVIDIA GeForce RTX 4070 Ti, 12 GB', '621.47 (2026-11-27)', 'on')); self.assertEqual(f['Power limit'], '200 W (default 285 W)')
         self.assertEqual((f['Processor'], f['Memory'], f['Power plan']), ('13th Gen Intel Core i9-13900K, 24 cores, 32 threads', '64 GB, 2 x 32 GB DDR5, 4800 MT/s', 'Balanced')); self.assertEqual(system.table(list(f.items())).count('\n'), len(f) + 1)
+
+    def test_the_driver_has_the_number_its_maker_gives_it(self):
+        for card, windows, said in (('NVIDIA GeForce RTX 4070 Ti', '32.0.16.2147', '621.47'), ('NVIDIA GeForce RTX 2080', '32.0.15.7216', '572.16'), ('NVIDIA X', '31.0.15.99', '500.99'), ('NVIDIA X', '?', '?'), ('NVIDIA X', '621.47', '621.47'), ('AMD Radeon RX 9070 XT', '32.0.21001.9024', '32.0.21001.9024'), ('Intel(R) Arc(TM) B580', '32.0.101.6130', '32.0.101.6130')):
+            self.assertEqual(tools.driver_number(card, windows), said)
+        self.assertEqual(dict(system.rows(self.SAID, [], [], None))['Graphics driver'], '621.47 (2026-11-27)', 'without nvidia-smi')
 
     def test_what_nobody_says_is_not_available(self):
         self.assertEqual({v for _, v in system.rows({}, [], [], None)}, {system.UNKNOWN})

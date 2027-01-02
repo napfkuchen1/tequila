@@ -46,10 +46,10 @@ def about(path):
     if (log.parent / "invalid").exists() or result.get("valid") is False:
         sys.exit(f"{path} is not valid, its numbers do not count: {result.get('why', 'the game hung or crashed')}")
     text = log.read_text(encoding="utf-8", errors="replace")
-    driver = re.search(r"(?m)^native +.+?, driver ([0-9.]+)", text)
+    driver = re.search(r"(?m)^native +(.+?), driver ([0-9.]+)", text)
     scene = Path(config["scene"]) if config.get("scene") else None
     options = sorted({kv for what in ("ini", "set") for kv in config.get(what, []) if not kv.startswith("LARP_CACHE_DIR=")})
-    return {"exe": config.get("exe"), "options": options, "display": config.get("overlay"), "scene": scene and (scene.parent.name or scene.name), "driver": driver and driver[1], "upscaler": tools.upscaler(text)["line"], "profile": config.get("profile", "series-s") if config else None, "limiter": limiter(config, text), "warnings": [] if result.get("compare", True) else result.get("warnings", [])}
+    return {"exe": config.get("exe"), "options": options, "display": config.get("overlay"), "scene": scene and (scene.parent.name or scene.name), "driver": driver and tools.driver_number(*driver.groups()), "upscaler": tools.upscaler(text)["line"], "profile": config.get("profile", "series-s") if config else None, "limiter": limiter(config, text), "warnings": [] if result.get("compare", True) else result.get("warnings", [])}
 
 
 def read(path):

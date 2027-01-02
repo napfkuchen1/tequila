@@ -64,12 +64,12 @@ def rows(of, cards, bars, shows):
     out = []; seen = one(of.get('cards')); known = {c.get('name', '').lower() for c in cards}
     for i, c in enumerate(cards):
         mib = tools.number(c.get('memory.total', '')); whose = next((s for s in seen if s.get('name', '').lower() == c.get('name', '').lower()), {}); limit, usual = (tools.number(c.get(k, '')) for k in ('power.limit', 'power.default_limit'))
-        out += [('Graphics card', f'{tidy(c.get("name"))}, {f"{mib / 1024:.0f} GB" if mib else UNKNOWN}'), ('Graphics driver', f'{c.get("driver_version", UNKNOWN)}' + (f' ({whose["driver"]}' + (f', {whose["date"]}' if whose.get('date') else '') + ')' if whose.get('driver') else '')),
+        out += [('Graphics card', f'{tidy(c.get("name"))}, {f"{mib / 1024:.0f} GB" if mib else UNKNOWN}'), ('Graphics driver', f'{c.get("driver_version", UNKNOWN)}' + (f' ({whose["date"]})' if whose.get('date') else '')),
                 ('VBIOS', c.get('vbios_version', UNKNOWN)), ('Power limit', (f'{limit:.0f} W' + (f' (default {usual:.0f} W)' if usual and usual != limit else ', the default' if usual else '')) if limit else UNKNOWN),
                 ('PCI Express', f'{c["pcie.link.gen.max"]}.0 x{c["pcie.link.width.current"]}' if 'pcie.link.gen.max' in c and 'pcie.link.width.current' in c else UNKNOWN),
                 ('Resizable BAR', ('on' if bars[i] >= mib * .9 else 'off') if i < len(bars) and mib else UNKNOWN)]
     for s in seen:  # cards of other makers, or all of them without nvidia-smi
-        if s.get('name', '').lower() not in known: out += [('Graphics card', tidy(s.get('name'))), ('Graphics driver', str(s.get('driver') or UNKNOWN) + (f' ({s["date"]})' if s.get('date') else ''))]
+        if s.get('name', '').lower() not in known: out += [('Graphics card', tidy(s.get('name'))), ('Graphics driver', tools.driver_number(str(s.get('name')), str(s.get('driver') or UNKNOWN)) + (f' ({s["date"]})' if s.get('date') else ''))]
     if not out: out = [('Graphics card', UNKNOWN), ('Graphics driver', UNKNOWN)]
     cpu = one(of.get('cpu')); out.append(('Processor', ', '.join(f'{tidy(c.get("name"))}, {c.get("cores")} cores, {c.get("threads")} threads' for c in cpu) or UNKNOWN))
     ram = one(of.get('ram')); kinds = {24: 'DDR3', 26: 'DDR4', 34: 'DDR5', 35: 'LPDDR5'}; total = sum(int(r.get('bytes') or 0) for r in ram) / 2**30
