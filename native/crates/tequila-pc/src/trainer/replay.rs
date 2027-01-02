@@ -394,12 +394,14 @@ pub(super) fn count() -> usize {
 /// What the title calls the player's car that was there when the last traffic was made; 0: none.
 static CAR: AtomicU32 = AtomicU32::new(0);
 
-/// The player gets another car: the one from the scene before goes. Where there was none, one of the traffic's does, if there is one: with as many as
-/// a full street has the title makes no more, and the player would be left without a car.
-pub(super) fn the_last_car_goes() {
+/// The player gets another car: the one from the scene before goes. Where the new one did not come and is made `again`, one of the traffic's goes too:
+/// the title may have no room for one more in a full street.
+pub(super) fn the_last_car_goes(again: bool) {
     let car = CAR.swap(0, Ordering::Relaxed);
     if car != 0 {
         direct::make_way(car);
+    }
+    if !again {
         return;
     }
     let mut on = REPLAY.lock().unwrap_or_else(|e| e.into_inner());

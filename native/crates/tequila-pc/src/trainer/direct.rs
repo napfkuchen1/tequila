@@ -607,7 +607,7 @@ pub(super) fn frame(t: &mut Thread, c: &Ctx, now: Instant) {
         super::drive::before_made();
         super::replay::before_made();
         if !traffic {
-            super::replay::the_last_car_goes();
+            super::replay::the_last_car_goes(s.tries > 0);
         }
         make(s.key);
         let r = s.request.take();
