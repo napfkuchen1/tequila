@@ -244,10 +244,17 @@ def snap(x, y, all_):
     return q
 
 
+def numbers(text, what):
+    try: v = [float(x) for x in text.split(',')]
+    except ValueError: v = []
+    return v if len(v) in (2, 3) and all(map(math.isfinite, v)) else sys.exit(f'{what} {text}: want X,Y (points also X,Y,KMH), e.g. -419,-358')
+
+
 def new(a, extra):
     d = SC/a.name
     if (d/'recipe.txt').exists(): sys.exit(f'{d}/recipe.txt exists already: change it there, then `build {a.name}`')
     if not re.fullmatch(r'[a-z0-9-]+', a.name) or a.name in ('foot',): sys.exit('NAME: only a-z, 0-9 and -')
+    if (d/'scene.txt').exists(): sys.exit(f'{d} is a scene already, and not one of a recipe. Take another name')
     lines = [f'# Scene {a.name}. After every change: python scenes.py build {a.name}']; given = {}
     for kv in extra:
         k, _, v = kv.partition('=')
@@ -256,17 +263,17 @@ def new(a, extra):
         if ats is None: given[k] = v
         else: ats.append(v)
     if a.source:
-        info = json.loads((REC/a.source/'info.json').read_text()); lines.append(f'from {a.source} {a.begin:g} {a.end:g}')
+        recorded(a.source); info = json.loads((REC/a.source/'info.json').read_text()); lines.append(f'from {a.source} {a.begin:g} {a.end:g}')
         # the time of day as at this place of the recording, unless asked otherwise
         h, m = map(int, info['clock'].split(':')); m = h * 60 + m + int(a.begin * 1000 / int(info['minute'])); info['clock'] = f'{m // 60 % 24}:{m % 60:02}'
         given = {k: info[k] for k in ('clock', 'minute', 'date', 'weather', 'seed', 'car')} | given
     else:
         if not a.points or not a.start: sys.exit('either --from/--begin/--end, or --start and --points')
-        all_ = roads(); s = [float(v) for v in a.start.split(',')]; q = snap(*s[:2], all_)
+        s = numbers(a.start, '--start'); points = [numbers(p, '--points') for p in a.points.split()]; all_ = roads(); q = snap(*s[:2], all_)
         # at the roadside, beside the lane
         b = math.radians(q[3]); lines.append(f'start {q[0] - 2.2 * math.cos(b):.1f} {q[1] - 2.2 * math.sin(b):.1f} {q[2] + .25:.2f} {q[3] % 360:.0f}')
-        for p in a.points.split():
-            v = [float(x) for x in p.split(',')]; q = snap(*v[:2], all_); lines.append(f'point {q[0]:.1f} {q[1]:.1f} {q[2]:.2f}' + (f' {v[2]:g}' if len(v) > 2 else ''))
+        for v in points:
+            q = snap(*v[:2], all_); lines.append(f'point {q[0]:.1f} {q[1]:.1f} {q[2]:.2f}' + (f' {v[2]:g}' if len(v) > 2 else ''))
     lines += [f'{k} {v}' for k, v in given.items() if k != 'at'] + [f'at {v}' for v in given.get('at', [])]
     d.mkdir(parents=True, exist_ok=True); (d/'recipe.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8'); build(a.name)
 

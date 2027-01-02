@@ -1,0 +1,303 @@
+"""Checks the scripts without the game, in a second: python -m unittest"""
+import contextlib, importlib.util, io, json, random, re, sys, tempfile, unittest
+from pathlib import Path
+from unittest import mock
+import compare, hw, run, tools
+
+
+def refused(f, *a):
+    try: f(*a)
+    except SystemExit as why: return str(why)
+
+
+class Names(unittest.TestCase):
+    def test_what_windows_or_a_path_would_trip_over_is_refused(self):
+        for bad in ('', 'a/b', r'a\b', '..', '../x', r'C:\x', 'con', 'NUL.txt', 'a.', ' a', '-x', 'a*', 'x' * 81): self.assertTrue(refused(tools.name, bad), bad)
+        for good in ('my run', 'placa-\u00e7\u00e3o', 'v1.1.0', '[x]', 'console'): self.assertEqual(tools.name(good), good)
+
+    def test_variants_have_one_name_each_and_keep_their_paths(self):
+        self.assertEqual(tools.variants(['base', r'own: --set "LARP_X=C:\my dlss\new"']), [('base', []), ('own', ['--set', r'LARP_X=C:\my dlss\new'])])
+        self.assertIn('at most 60', refused(tools.variants, ['x' * 61])); self.assertIn('Two variants', refused(tools.variants, ['a:', 'A: --ini x=y'])); self.assertIn('quotation', refused(tools.variants, ['a: "x']))
+
+
+    def test_a_build_by_its_path_as_the_tab_key_writes_it(self):
+        for b in ('build-x', r'.\build-x', './build-x/', str(tools.DATA/'build-x') + '\\'): self.assertEqual(tools.folder(b), 'build-x', b)
+        for b in ('feat/x', '..', ''): self.assertEqual(tools.folder(b), b)
+
+
+class Settings(unittest.TestCase):
+    def test_what_is_wrong_with_an_option_is_said_before_a_run(self):
+        for bad in ('--ini x', '--ini x=', '--ini =x', '--ini a b=c', '--ini x=1\ny=2', '--ini resolution=1920x1080', '--set X', '--set larp_engine=classic', '--set LARP_SKIP_START=0', '--set LARP_LOG=warn', '--set LARP_LOG=larp_gpu=debug'):
+            what, kv = bad.split(' ', 1); self.assertTrue(refused(tools.checked, [(what, kv)]), bad)
+        self.assertEqual(tools.checked([('--ini', ' FRAME_RATE = 240 '), ('--set', 'larp_x='), ('--set', 'LARP_LOG=larp_gpu=debug,info')]), [('--ini', 'frame_rate=240'), ('--set', 'LARP_X='), ('--set', 'LARP_LOG=larp_gpu=debug,info')])
+
+    def test_every_encoding_and_a_path_with_a_hash(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(tools, 'INI', Path(d)/'b.ini'):
+            (Path(d)/'c #1').mkdir()
+            for enc in ('utf-8', 'utf-8-sig', 'utf-16'):
+                tools.INI.write_text(f'# note\ngame = {d}\\c #1\nbuild = b # the new one\ndata = "D:\\x #2"\nsource =\n', encoding=enc)
+                self.assertEqual(tools.config(), {'game': rf'{d}\c #1', 'build': 'b', 'data': r'D:\x #2'}, enc)
+
+
+class Limits(unittest.TestCase):
+    def test_what_holds_the_frames_back_is_refused_however_it_is_written(self):
+        for bad in ('--ini frame_rate=60', '--ini FRAME_RATE = 144', '--ini frame_rate=default', '--ini frame_generation=2x', '--ini reflex=on', '--ini reflex=boost', '--ini frame_warp=on', '--set LARP_VSYNC=1', '--set larp_vsync=on',
+                    '--set LARP_NO_TEARING=1', '--set LARP_TEARING=0', '--set LARP_FRAME_CAP=auto', '--set LARP_PACE=2', '--set LARP_FRAME_RATE=60', '--set LARP_REFLEX=boost', '--set LARP_FRAME_GENERATION=2x', '--set LARP_UNFOCUSED_FPS=30', '--set LARP_PAUSE_IDLE_SECS=60'):
+            what, kv = bad.split(' ', 1); self.assertTrue(refused(tools.free, tools.given_to([what, kv])), bad); self.assertTrue(refused(tools.free, tools.given_to([f'{what}={kv}'])), bad)
+        self.assertIsNone(refused(tools.free, tools.given_to(['--ini', 'frame_rate=240', '--ini=reflex=off', '--set', 'LARP_VSYNC=0', '--ini', 'upscaler_mode=quality', '--set', 'LARP_CARD_AWAKE=boost'])))
+        self.assertIsNone(refused(tools.free, tools.given_to(run.standard())))
+
+    def test_a_limit_outside_tequila_stops_it_and_says_where(self):
+        for driver, riva, said in (((60, False), 0, 'Max Frame Rate'), ((0, True), 0, 'Vertical sync'), ((0, False), 114, 'RivaTuner'), ((0, False), 0, None)):
+            with mock.patch.object(tools, 'driver_limits', lambda: driver), mock.patch.object(tools, 'rivatuner_limit', lambda: riva):
+                why = refused(tools.outside); self.assertIn(said, why) if said else self.assertIsNone(why)
+
+    def test_rivatuner_counts_only_while_it_runs_and_the_game_before_all_programs(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(tools, 'FILES86', Path(d)):
+            at = Path(d)/'RivaTuner Statistics Server'/'Profiles'; at.mkdir(parents=True); (at/'Global').write_text('[Framerate]\nLimit=114\nLimitDenominator=1\nLimitTime=0\n')
+            there = lambda t: mock.patch.object(tools.subprocess, 'run', lambda *a, **k: mock.Mock(stdout=t))
+            with there('"explorer.exe","1"'): self.assertEqual(tools.rivatuner_limit(), 0)
+            with there('"RTSS.exe","1"'):
+                self.assertEqual(tools.rivatuner_limit(), 114); (at/'tequila.exe.cfg').write_text('Limit=0\n'); self.assertEqual(tools.rivatuner_limit(), 0)
+
+    def test_what_held_the_frames_back_after_all_is_seen_in_the_log(self):
+        free = dict(tools.FREE_INI); screen = 'PC renderer: screen: 300 frames shown, 3 with something laid over the picture (2560x1440 of format 28{}); 1 ms\n'; quiet = screen.format(", not held by the screen's refresh")
+        self.assertEqual(run.held_back(quiet + 'tick hold since the last line: 2 of 300 ticks held, 1 ms', free, False), [])
+        for text, settings, generated in ((screen.format(''), free, False), (quiet + 'tick hold since the last line: 290 of 300 ticks held, 7 ms', free, False), (quiet, free | {'reflex': 'boost'}, False), (quiet, {k: v for k, v in free.items() if k != 'frame_rate'}, False), (quiet, free, True)):
+            self.assertEqual(len(run.held_back(text, settings, generated)), 1, text)
+
+
+    def test_the_limits_of_the_players_own_files_are_named(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(tools.os.environ, {'APPDATA': d}), mock.patch.object(tools, 'given', lambda k: None):
+            self.assertEqual(tools.own_limits(), []); home = Path(d)/'app.tequila.launcher'; at = Path(d)/'my data'/tools.TITLE; at.mkdir(parents=True); home.mkdir()
+            (at/'settings.ini').write_text('[picture]\nframe_rate = 60\nframe_generation = off\nReflex = on ; low delay\n'); config = home/'launcher-config.json'
+            config.write_text(json.dumps(dict(paths=dict(dataDir=str(at.parent)), launch=dict(vsync=True, allowTearing=False, frameCap='off', debugVars='LARP_PACE=2\nLARP_X=1'))), encoding='utf-8-sig')
+            self.assertEqual(tools.own_limits(), [('settings.ini', ['frame_rate=60', 'reflex=on']), ('launcher-config.json', ['vsync=true', 'allowTearing=false', 'LARP_PACE=2'])])
+            for broken in ('{', '[]', '{"launch": 3, "paths": {"dataDir": 7}}', ''): config.write_text(broken); self.assertEqual(tools.own_limits(), [], broken)
+
+
+class Generated(unittest.TestCase):
+    def test_generated_frames_and_their_library_only_come_when_asked_for(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(tools, 'tequila', lambda: Path(d)), mock.patch.object(tools, 'cards', lambda: {0: ('NVIDIA GeForce RTX 4070 Ti', 3105, 12282)}):
+            self.assertEqual(tools.generation(['--build', 'b']), []); self.assertIn('give --frame-generation', refused(tools.generation, ['--mfg-unlocker']))
+            self.assertIn('missing', refused(tools.generation, ['--frame-generation', '3x', '--mfg-unlocker'])); (Path(d)/'mfg').mkdir(); tools.unlocker().touch()
+            a = ['--frame-generation=3X', '--mfg-unlocker', '--build', 'b']; self.assertEqual(tools.generation(a)[1], 'frame_generation=3x'); self.assertEqual(a, ['--mfg-unlocker', '--build', 'b'])
+            for bad in ('', '5x', 'on', '--build'): self.assertIn('2x, 3x or 4x', refused(tools.generation, ['--frame-generation', bad]))
+            with mock.patch.object(tools, 'cards', lambda: {}): self.assertIn('frame_generator=fsr', tools.generation(['--frame-generation', '2x'])); self.assertIn('RTX', refused(tools.generation, ['--frame-generation', '2x', '--mfg-unlocker']))
+        for kv in (r'LARP_MFG_UNLOCKER=C:\x\MFGUnlocker.dll', 'LARP_XEMFG=1', 'larp_optiscaler_xefg=1'): self.assertIn('--frame-generation', refused(tools.free, [('--set', kv)]))
+        self.assertIsNone(refused(tools.free, [('--set', 'LARP_MFG_UNLOCKER=')]))
+
+    def test_a_run_with_the_library_nobody_asked_for_does_not_count(self):
+        free = dict(tools.FREE_INI); made = free | {'frame_generation': '2x', 'reflex': 'on'}; there = r'MFG Unlocker: loaded (C:\x.dll)'
+        self.assertEqual((run.held_back('', free, False), run.held_back('', made, True, '2x'), run.held_back(there, made, True, '2x', True)), ([], [], []))
+        for a in ((there, free, False), ('', made, False, '2x'), ('', free, False, '2x', True), (there, made, True, '2x'), ('', made | {'frame_rate': '60'}, True, '2x')): self.assertTrue(run.held_back(*a), a)
+        self.assertEqual([compare.limiter(c) for c in (dict(free=True), dict(ini=['frame_generation=2x'], mfg_unlocker=True), dict(ini=[]))], ['none', 'frame generation 2x with the MFG Unlocker', 'frame limit or Reflex'])
+
+
+class Upscaler(unittest.TestCase):
+    ASKED = 'settings       x: 3 of 9 options set: resolution=3440x1440, upscaler={}, upscaler_mode={}\n'
+
+    def line(self, name, mode, rest=''): return tools.upscaler(self.ASKED.format(name, mode) + rest)['line']
+
+    def test_every_upscaler_is_one_line(self):
+        for want, got in (('DLSS Balanced (K) 1920x1080 > 3840x2160', self.line('dlss', 'balanced', 'x DLSS: made for [1920, 1080] to [3840, 2160], mode 1, model K, number 1\n')),
+                          ('DLAA (M) 2560x1440 > 2560x1440', self.line('dlss', 'native', 'x DLSS: made for [2560, 1440] to [2560, 1440], mode 5, model M, number 1\n')),
+                          ('FSR Ultra Performance (4.0.2) 854x480 > 2560x1440', self.line('fsr', 'ultra performance', 'x FSR: made for at most [854, 480] to [2560, 1440], marks 0x29: 4.0.2\n')),
+                          ('XeSS Quality (2.0.1) 1707x960 > 2560x1440', self.line('xess', 'quality', 'x XeSS: ready (2.0.1, C:/x)\nx XeSS: made for at most [1707, 960] to [2560, 1440], marks 0x1 (ok)\n')), ('off, output 3440x1440', self.line('off', 'quality'))): self.assertEqual(got, want)
+        self.assertIn('does not say', self.line('dlss', 'balanced')); self.assertIn('?', tools.upscaler('')['line'])
+
+    def test_what_made_the_pictures_counts_not_what_was_made(self):
+        both = 'x DLSS: made for [1707, 960] to [2560, 1440], mode 2, model K, number 1\nx Ray Reconstruction: made for [1707, 960] to [2560, 1440], mode 2, model D, number 2\n'
+        self.assertIn('with Ray Reconstruction (D)', self.line('dlss', 'quality', both + 'active_preset=D active_rr=true\n')); self.assertIn('DLSS Quality (K)', self.line('dlss', 'quality', both + 'active_preset=K active_rr=false\n'))
+
+    def test_a_run_that_waited_for_shaders_is_known(self):
+        line = '2027-01-01T20:00:00.000000Z  INFO x PC renderer: pipelines: 9 made; {} draws left out until theirs is there (0 deferred by wait budget), 0 for good; waited {} ms; 0 past\n'
+        self.assertEqual(tools.waited(line.format(0, 0) + line.format(31, 209)), (209, 31)); self.assertEqual(tools.waited(line.format(0, 0)), (0, 0)); self.assertIsNone(tools.waited('')); self.assertEqual(tools.cold(''), '')
+
+    def test_only_waits_in_the_measured_parts_count(self):
+        at = lambda s: f'2027-01-01T20:{s // 60:02}:{s % 60:02}.000000Z  INFO '; sum_ = lambda s, ms: at(s) + f'x PC renderer: pipelines: 9 made; 0 draws left out until theirs is there (0), 0 for good; waited {ms} ms; 0 past\n'
+        score = lambda s, name: at(s) + f'x scene: score {name}: 900 frames in 30.0 s, 30.0 fps\n'; log = lambda a, b, c: sum_(10, a) + score(60, 'walk') + sum_(62, a) + sum_(70, a + b) + sum_(100, a + b + c) + score(120, 'drive') + sum_(121, a + b + c)
+        self.assertEqual(tools.waited(log(173, 4, 0)), (0, 0)); self.assertEqual(tools.waited(log(173, 4, 81)), (81, 0)); self.assertIn('81 ms', tools.cold(log(0, 0, 81))); self.assertEqual(tools.cold(log(0, 0, 4)), '')
+
+
+class Profiles(unittest.TestCase):
+    def test_a_profile_is_what_the_launcher_says(self):
+        with mock.patch.object(tools, 'card', lambda: ('nvidia', True, 16376)):
+            console, pro, out = tools.profile('ps5-pro'); rt = tools.profile('ps5-pro-rt')[1]
+        self.assertEqual((console, pro['upscaler_mode'], pro['ray_reconstruction'], pro['texture_streaming_quality'], out['frame_rate']), ('series-x', 'quality', 'on', 'high', '60')); self.assertGreater(len(pro), 40)
+        self.assertEqual({k for k in rt if rt[k] != pro.get(k)}, {'rt_directional_shadows', 'rt_local_shadows', 'directional_shadow_quality', 'local_shadow_quality', 'steady_indirect_light'})
+        self.assertEqual(tools.profile('series-s'), ('series-s', {}, {})); self.assertEqual(tools.profile('series-x')[1]['upscaler_mode'], 'quality')
+
+    def test_no_profile_brings_a_limiter(self):
+        for card in (('nvidia', True, 12282), ('nvidia', True, 8188), ('amd', False, 16368), ('intel', False, 16288), ('', False, 0)):
+            with mock.patch.object(tools, 'card', lambda: card), mock.patch.object(tools, 'cards', lambda: {}):
+                for which in tools.PROFILES: given = run.standard(which); self.assertIsNone(refused(tools.free, tools.given_to(given)), which); self.assertFalse([x for x in given if x.split('=')[0] in tools.LEFT_OUT], which)
+                pro = tools.profile('ps5-pro')[1]; self.assertEqual((pro['upscaler'], pro['ray_reconstruction']), {'nvidia': ('dlss', 'on' if card[2] > 10240 else 'off'), 'amd': ('fsr', 'off'), 'intel': ('xess', 'off'), '': ('fsr', 'off')}[card[0]])
+
+    def test_the_name_is_taken_out_of_the_options(self):
+        a = ['--profile=PS5-Pro', '--build', 'b']; self.assertEqual((tools.profile_in(a), a), ('ps5-pro', ['--build', 'b'])); self.assertEqual(tools.profile_in([]), 'series-s')
+        for bad in (['--profile'], ['--profile', 'ps5'], ['--profile', 'series-s', '--profile', 'series-x'], ['--profile', 'series-s', '--profile=series-x']): self.assertIn('--profile', refused(tools.profile_in, bad))
+
+    def test_the_players_own_profile_is_found(self):
+        pro = tools.profile('ps5-pro')[1]; some = dict(list(pro.items())[:20])
+        for launch, set_, want in (({}, {}, None), ({'console': 7}, {}, None), ({'console': 'series-s', 'resolution': 'auto'}, pro, 'series-s'), ({'console': 'series-x'}, some, 'series-x'), ({'console': 'series-x', 'resolution': '3440x1440'}, pro, 'ps5-pro')):
+            with mock.patch.object(tools, 'own', lambda: (launch, set_)): got = tools.own_profile(); self.assertEqual(got and got[1], want)
+        self.assertIn('at 3440x1440', got[0])
+        with mock.patch.object(tools, 'own', lambda: ({'console': 'series-x'}, pro)), mock.patch.object(tools, 'ROOT', Path('nowhere/benchmark')): self.assertEqual(tools.own_profile(), ('Series X, dlss quality', 'series-x'))
+
+
+class Guard(unittest.TestCase):
+    def test_cards_get_the_generator_they_have(self):
+        for card, much, want in (('NVIDIA GeForce RTX 4070 Ti', '4x', 'dlss'), ('NVIDIA GeForce RTX 5090', '4x', 'dlss'), ('NVIDIA RTX 6000 Ada Generation', '3x', 'dlss'), ('NVIDIA RTX 2000 Ada Generation', '3x', 'dlss'),
+                                 ('NVIDIA GeForce RTX 3080', '2x', 'fsr'), ('NVIDIA GeForce RTX 2060 SUPER', '2x', 'fsr'), ('NVIDIA RTX A4000', '2x', 'fsr'), ('Quadro RTX 4000', '2x', 'fsr'), ('NVIDIA GeForce GTX 1060', '2x', 'fsr')):
+            with mock.patch.object(tools, 'cards', lambda: {0: (card, 1, 1)}):
+                self.assertIn(f'frame_generator={want}', tools.generation(['--frame-generation', much]), card)
+                if want == 'fsr': self.assertIn('2x at most', refused(tools.generation, ['--frame-generation', '3x']), card)
+
+    def test_generated_frames_are_asked_for_once(self):
+        with mock.patch.object(tools, 'cards', lambda: {0: ('NVIDIA GeForce RTX 4070 Ti', 1, 1)}):
+            for more in (['--frame-generation', '3x'], ['--frame-generation=3x'], ['--ini', 'frame_generation=off'], ['--ini=Frame_Generation = off'], ['--set', 'LARP_FRAME_GENERATION=off']): self.assertIn('second time', refused(tools.generation, ['--frame-generation', '2x', *more]), more)
+
+    def test_what_delays_frames_is_refused_and_a_switch_that_is_off_is_not(self):
+        for kv in ('LARP_SL_REFLEX_LIMIT=33333', 'LARP_SL_REFLEX_LIMIT=base', 'LARP_SMOOTH_FRAME_PACING=1'): self.assertIn('holds the frames back', refused(tools.free, [('--set', kv)]))
+        for kv in ('LARP_MFG_UNLOCKER=off', 'LARP_XEMFG=0', 'LARP_SL_REFLEX_LIMIT=0'): self.assertIsNone(refused(tools.free, [('--set', kv)]), kv)
+
+    def test_a_pc_on_its_battery_does_not_measure(self):
+        for plugged, saver, want in ((1, 0, 0), (0, 0, 1), (1, 1, 1), (0, 1, 2), (255, 0, 0)):
+            def status(at, plugged=plugged, saver=saver): at._obj.plugged = plugged; at._obj.saver = saver; return 1
+            with mock.patch.object(tools.ctypes, 'windll', mock.Mock(kernel32=mock.Mock(GetSystemPowerStatus=status))): self.assertEqual(len(tools.power()), want)
+
+    def test_a_windows_that_saves_power_does_not_measure(self):
+        saver, balanced, mode = 'a1841308-3541-4fab-bc81-f71556f20b4a', '381B4222-F694-41F0-9685-FF5BB260DF2E', '961cc777-2547-4f9d-8174-7d86181b8a7a'
+        import winreg
+        for plan, overlay, slow in ((saver, '', True), (balanced, mode, True), (balanced, '', False), ('7f3c1a52-4b1e-4d6a-9a11-1c2b3d4e5f03', mode, False)):  # (the mode is only that of "Balanced")
+            with mock.patch.object(winreg, 'QueryValueEx', lambda key, n: ({'ActivePowerScheme': plan, 'ActiveOverlayAcPowerScheme': overlay}[n], 1)): self.assertEqual(tools.saving(), slow, plan)
+
+    def test_one_benchmark_at_a_time(self):
+        other = 'import tools; tools.ALONE = "Local\\\\qa-unit"; print(tools.alone())'
+        ask = lambda: tools.subprocess.run([sys.executable, '-B', '-c', other], capture_output=True, text=True, cwd=Path(tools.__file__).parent).stdout.strip()
+        with mock.patch.object(tools, 'ALONE', 'Local\\qa-unit'):
+            self.assertEqual(ask(), 'True'); self.assertTrue(tools.alone()); self.assertEqual(ask(), 'False')
+
+    def test_the_library_is_known_from_the_log_however_it_came(self):
+        for line, there in (('MFG Unlocker: loaded (x)', 1), ("MFG Unlocker: here already, by the player's own hand (version.dll)", 1), ("DLSS INT8: here already, by the player's own hand (x)", 1), ('MFG Unlocker: not loaded: no such file', 0)): self.assertEqual(bool(tools.UNLOCKED.search(line)), bool(there), line)
+        self.assertEqual(compare.limiter(dict(free=True), 'MFG Unlocker: loaded (x)'), 'none with the MFG Unlocker')
+        self.assertIn('no such file', run.held_back('MFG Unlocker: not loaded: no such file', dict(tools.FREE_INI) | {'frame_generation': '2x'}, True, '2x', True)[0])
+
+
+class Others(unittest.TestCase):
+    def test_programs_that_come_and_go_between_two_looks_count(self):
+        before = {0: ('', 0, 0), 4: ('System', 0, 0), 9: ('old.exe', 4, 500)}; now = {0: ('', 0, 600), 4: ('System', 0, 10), 5: ('game.exe', 1, 100), 1: ('python.exe', 4, 0), 7: ('rustc.exe', 4, 50), 9: ('new.exe', 4, 40)}
+        use = dict((n, v) for v, n in hw.others(before, now, 1, 1000)); self.assertEqual(use, {'rustc.exe': 5.0, 'new.exe': 4.0, 'short-lived programs': 20.0})
+        self.assertNotIn('short-lived programs', dict((n, v) for v, n in hw.others(before, now | {0: ('', 0, 780)}, 1, 1000)))
+
+    def test_only_what_does_not_belong_to_the_benchmark_counts(self):
+        then = {0: ('', 0, 0), 4: ('System', 0, 0), 10: ('python.exe', 1, 0), 11: ('tequila.exe', 10, 0), 12: ('tequila.exe', 11, 0), 20: ('browser.exe', 1, 0), 21: ('browser.exe', 20, 0), 30: ('dwm.exe', 1, 0), 40: ('scan.exe', 4, 0)}
+        now = {p: (n, parent, 100) for p, (n, parent, _) in then.items()} | {50: ('new.exe', 1, 90)}
+        self.assertEqual(hw.others(then, now, 10, 1000), [(20.0, 'browser.exe'), (10.0, 'scan.exe'), (9.0, 'new.exe')])
+
+    def test_windows_answers_and_this_program_is_in_it(self):
+        p = hw.processes(); me = p[hw.os.getpid()]; self.assertIn('python', me[0].lower()); self.assertGreater(me[2], 0); self.assertGreater(len(p), 20)
+
+    def test_they_are_counted_while_a_part_is_measured_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d)/'others.csv'; self.assertEqual(run.other_programs(f, [(20, 10)]), (None, []))
+            f.write_text('t,cpu,most,cpu_most\n5,90,load.exe,80\n12,4,a.exe,3\n14,8,b.exe,7\n16,,,\n')
+            self.assertEqual(run.other_programs(f, [(20, 10)]), (6, [(3.5, 'b.exe'), (1.5, 'a.exe')]))
+
+
+class Windows(unittest.TestCase):
+    def test_the_black_beside_the_picture_is_not_the_game(self):
+        self.assertEqual(tools.game_window([(3440 * 1440, 'tequila-bars', 1), (2560 * 1440, 'game', 2), (300, 'x', 3)]), 2); self.assertIsNone(tools.game_window([]))
+
+
+class Scenes(unittest.TestCase):
+    def test_the_scenes_of_the_benchmark_can_be_told_apart(self):
+        for s in run.scenes(): self.assertTrue(run.parts_of(s, tools.written(run.here/'scenes'/s/'scene.txt')), s)
+
+    def test_a_scene_names_files_that_are_there_and_is_written_as_the_game_reads_it(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, 'here', Path(d)):
+            f = Path(d)/'scenes'/'x'/'scene.txt'; f.parent.mkdir(parents=True); steps = 'traffic t.txt\narrive\nwalk w.txt\nwalk off\ntraffic off\nmeasure a 5\n'; f.write_bytes(steps.encode())
+            self.assertIn('t.txt, w.txt', refused(run.named, 'x', steps)); [(f.parent/n).write_text('car 1\n0 0 0 0 0 0 0\n' * 3) for n in ('t.txt', 'w.txt')]; self.assertEqual(run.named('x', steps), [('t.txt', 3)])
+            for enc in ('utf-8-sig', 'utf-16'): f.write_text(steps, encoding=enc); self.assertIn('UTF-8', refused(run.named, 'x', steps))
+
+    def test_a_scene_without_a_result_is_not_started(self):
+        for bad in ('wait 1', 'measure all 10', 'measure a 10\nzone a'): self.assertTrue(refused(run.parts_of, 'x', bad), bad)
+        self.assertEqual(run.parts_of('x', 'measure a.1 10\n zone b\n# measure c 1'), ['a.1', 'b'])
+
+
+class Options(unittest.TestCase):
+    def test_a_value_is_never_the_next_option(self):
+        a = ['one', '--scene=medium', '--ini', 'a=b']; self.assertEqual((run.option(a, '--scene'), a), ('medium', ['one', '--ini', 'a=b']))
+        self.assertIn('needs a value', refused(run.option, ['--scene', '--build', 'x'], '--scene'))
+
+
+class Compare(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); self.data = Path(d.name)
+        p = mock.patch.object(tools, 'DATA', self.data); p.start(); self.addCleanup(p.stop)
+
+    def made(self, name, parts, overlay='small', **result):
+        d = self.data/'play'/name; d.mkdir(parents=True)
+        (d/'outer.log').write_text(''.join(f'scene: score {n}: {round(f * 30)} frames in 30.0 s, {f:.1f} fps, 1% low {f * .8:.1f}, longest 30.0 ms\n' for n, f in parts.items()))
+        (d/'config.json').write_text(json.dumps(dict(overlay=overlay, scene='scenes/short/scene.txt'))); (d/'result.json').write_text(json.dumps(dict(valid=True, compare=True) | result))
+
+    def said(self, *a):
+        o = io.StringIO()
+        with mock.patch.object(sys, 'argv', ['compare.py', *a]), contextlib.redirect_stdout(o):
+            if why := refused(compare.main): return why
+        return o.getvalue()
+
+    def test_what_cannot_be_compared_is_said(self):
+        self.made('a', {'walk': 50, 'drive': 50}); self.made('b', {'walk': 50, 'fog': 90}, 'full'); self.made('c', {'walk': 40}, valid=False, why='it hung')
+        t = self.said('a', '--', 'b'); self.assertIn('different display', t); self.assertIn('different parts', t); self.assertNotRegex(t, r'(?m)^overall')
+        self.assertIn('it hung', self.said('a', '--', 'c')); self.assertIn('no run', self.said('a', '--', 'x')); self.assertIn('twice', self.said('a', '--', 'a')); self.assertIn('missing', self.said('--', 'a'))
+
+    def test_runs_of_one_side_that_do_not_belong_together_are_named(self):
+        facts = dict(scene=None, warnings=[]); said = {}
+        for name, a, b in (('same', dict(exe='1', options=['x=1']), dict(exe='1', options=['x=1'])), ('build', dict(exe='1'), dict(exe='2')), ('options', dict(options=['x=1']), dict(options=[])), ('old', dict(exe=None), dict(exe='2'))):
+            of = {'a1': facts | a, 'a2': facts | b, 'b1': facts | dict(exe='3', options=['y=1'])}
+            with mock.patch.object(compare, 'about', of.get), mock.patch.object(compare, 'read', lambda p: {'walk': (50, 40), 'overall': (50, 40)}), mock.patch.object(sys, 'argv', ['x', 'a1', 'a2', '--', 'b1']), contextlib.redirect_stdout(io.StringIO()) as o: compare.main()
+            said[name] = [l for l in o.getvalue().splitlines() if l.startswith('NOTE')]
+        self.assertEqual((said['same'], said['old']), ([], [])); self.assertIn('tequila.exe', said['build'][0]); self.assertIn('x=1', said['options'][0])
+
+    def test_chance_is_rarely_called_a_difference_and_a_gain_is_seen(self):
+        random.seed(7); real = lambda a, b: abs(compare.mean(a) - compare.mean(b)) > compare.margin(a, b)
+        for n in (2, 3, 4):
+            of = lambda m: [round(random.gauss(m, .25), 1) for _ in range(n)]  # half a percent, as measured between equal runs
+            self.assertLess(sum(real(of(50), of(50)) for _ in range(4000)) / 4000, .065, n)
+            self.assertGreater(sum(real(of(50), of(52.5)) for _ in range(1000)) / 1000, .9, n)
+
+
+class Cards(unittest.TestCase):
+    def test_a_column_the_driver_renamed_takes_no_other_with_it(self):
+        knows = lambda *gone: lambda smi, fields: None if set(gone) & set(fields) else [[]]
+        with mock.patch.object(tools, 'asked', knows()): self.assertIn('clocks_event_reasons.active', tools.columns('x'))
+        with mock.patch.object(tools, 'asked', knows('clocks_event_reasons.active')): self.assertEqual(tools.columns('x')[7], 'clocks_throttle_reasons.active')
+        with mock.patch.object(tools, 'asked', knows('clocks_event_reasons.active', 'clocks_throttle_reasons.active', 'power.draw')): got = tools.columns('x')
+        self.assertEqual((len(got), got[6], got[7], got[9]), (10, 'timestamp', 'timestamp', 'index'))
+
+    def test_the_least_of_three_looks_says_what_others_take_from_the_card(self):
+        looks = iter([[['0', '90', '2700'], ['1', '[N/A]', '300']], [['0', '4', '300']], None])
+        with mock.patch.object(tools, 'asked', lambda *a: next(looks)), mock.patch.object(tools.time, 'sleep'): self.assertEqual(tools.at_rest('x'), {'0': (4, 300)})
+
+    def test_another_time_zone_is_taken_off_by_the_clock_beside(self):
+        hw = [(1000.0 + i, []) for i in range(9)]
+        for off in (0, 3 * 3600, -5.5 * 3600, 12.75 * 3600): self.assertAlmostEqual(run.in_step([(t + off + .4, 'v') for t, _ in hw], hw)[0][0], 1000.4, 3, off)
+        self.assertEqual(run.in_step([], hw), []); self.assertEqual(run.in_step([(5.0, 'v')], []), [(5.0, 'v')])
+
+    @unittest.skipUnless(importlib.util.find_spec('PIL'), 'needs Pillow')
+    def test_the_first_standing_frame_is_found_while_the_picture_still_settles(self):
+        import motion  # the steps from picture to picture as the game made them: 30 in motion, then it stands
+        for rest in ([6, 5, 4, 4, 4, 3, 3], [2, 2, 2, 2, 2, 2, 2], [7, 6, 5, 4, 4, 4, 4]):
+            steps = [68, 66, 63, 75, 67, 68, 67, 73, 65, 74, 70, 77, 74, 84, 85, 85, 84, 89, 98, 84, 100, 80, 89, 71, 64, 74, 73, 75, 74, 64] + rest + [3] * 10
+            at = [0]; [at.append(at[-1] + s) for s in steps]
+            with mock.patch.object(motion, 'far', lambda a, b: abs(a - b)): self.assertEqual(motion.stopped(at, 'x'), (30, len(at) - 1))
+
+    def test_the_card_the_game_runs_on_counts(self):
+        rows = [(t, [6000, 98 if c else 1, 2700 if c else 300, 1300, 60, None, 0, c]) for t in range(5) for c in (0, 1)]
+        with mock.patch.object(tools, 'cards', lambda: {0: ('NVIDIA GeForce GT 1030', 1800, 2048), 1: ('NVIDIA GeForce RTX 4070 Ti', 3105, 12282)}): n, got = run.played_on(rows, 'NVIDIA GeForce RTX 4070 Ti')
+        self.assertEqual((n, {r[2] for _, r in got}, run.mean([r[5] for _, r in got])), (1, {2700}, None))
+
+
+if __name__ == '__main__': unittest.main()

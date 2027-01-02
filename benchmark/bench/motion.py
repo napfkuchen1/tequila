@@ -1,10 +1,10 @@
 """motion.py NAME "A: OPTIONS" "B: OPTIONS" ...
-Compares the picture while it MOVES, in a bit more than a minute a variant. OPTIONS are those of run.py (--build, --ini, --set).
+Compares the picture while it MOVES, in a bit more than a minute a variant. OPTIONS are those of run.py (--build, --profile, --ini, --set).
 Example: python motion.py dlss "balanced: --build B" "quality: --build B --ini upscaler_mode=quality"
          python motion.py NAME --again     only evaluate the pictures again
          python motion.py NAME --windy "A: ..." "B: ..."     in a strong wind, the world goes on
          python motion.py NAME --night "A: ..." "B: ..."     ropes of light and neon signs at night
-         python motion.py fg --screen "off: --ini frame_generation=off" "generated: --set LARP_FG_ONLY_GENERATED=1"
+         python motion.py fg --screen "off:" "generated: --frame-generation 2x --set LARP_FG_ONLY_GENERATED=1"
 
 The camera of scenes/motion flies past palms and trees, and stops from one frame to the next while the world is frozen. The first frame after the
 stop still consists of the history of the movement, the last one shows the same view settled. So every variant brings its own truth along, from the
@@ -19,19 +19,27 @@ With --windy trees sway on after the stop: LOST and AFTER then hold the swaying 
 Only frames the game renders itself are in it. With --screen the main monitor is recorded instead (needs ffmpeg), so that frames of frame generation
 are seen as well; LARP_FG_ONLY_GENERATED=1 shows nothing but those. What counts then are the three frames before the stop: DETAIL IN MOTION is
 theirs. Fps of these runs count for nothing."""
-import re, shlex, subprocess, sys
+import re, subprocess, sys
 from pathlib import Path
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 import run, tools
-HERE = Path(__file__).resolve().parent; SCENE = HERE/'scenes'/'motion'/'scene.txt'; BURST = 48; TILE = 40; CROP = (300, 200); ZOOM = 2; STILL = .03  # so much of the largest step between two frames is still no movement
+tools.pillow()
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
+# Pictures and not fps are compared here: at the same rate the camera moves as far from one frame to the next in every variant.
+EVEN = ['--ini', 'frame_rate=60']
+HERE = Path(__file__).resolve().parent; SCENE = HERE/'scenes'/'motion'/'scene.txt'; BURST = 48; TILE = 40; CROP = (300, 200); ZOOM = 2; STILL = .25  # so much of the largest step between two frames is still no movement (measured: moving at least 60 %, standing at most 7 %, as the picture settles)
 
 
 def play(name, options, screen):
-    build = run.option(options, '--build') or tools.build()
-    command = [sys.executable, 'play.py', name, build, str(SCENE), '--burst', str(BURST), *(('--record', '4') if screen else ()), '--overlay', 'off', '--set', f'LARP_CACHE_DIR={tools.DATA / ("cache-" + build)}', *run.standard(), *options]
-    o = subprocess.run(command, cwd=HERE, capture_output=True, text=True, encoding='utf-8', errors='replace', env=dict(__import__('os').environ, PYTHONUTF8='1'))
-    end = next((l for l in o.stdout.splitlines() if l.startswith('END:')), '')
-    if 'ended by itself | exit 0' not in end or not end.endswith('none'): sys.exit(f'{name} is not valid: {end or (o.stdout + o.stderr)[-1200:]}')
+    build = tools.folder(run.option(options, '--build') or tools.build()); generated = tools.generation(options); which = tools.profile_in(options)
+    pictures = ['--burst', str(BURST), *(('--record', '4') if screen else ())]; mark = tools.DATA/f'cache-{build}'/'warm-motion'
+    command = [sys.executable, 'play.py', name, build, str(SCENE), '--overlay', 'off', '--set', f'LARP_CACHE_DIR={tools.DATA / ("cache-" + build)}', '--profile', which, *run.standard(which), *EVEN, *generated, *options]
+    def once(name, *more):
+        o = subprocess.run([*command[:2], name, *command[3:], *more], cwd=HERE, capture_output=True, text=True, encoding='utf-8', errors='replace', env=dict(__import__('os').environ, PYTHONUTF8='1'))
+        end = next((l for l in o.stdout.splitlines() if l.startswith('END:')), '')
+        if 'ended by itself | exit 0' not in end or not end.endswith('none'): sys.exit(f'{name} is not valid: {end or (o.stdout + o.stderr)[-1200:]}')
+    if not mark.exists():  # what has no shader yet is left out of a picture, and would pass for a loss
+        print('  a warm-up first, so that all shaders are there', flush=True); once(f'{name}-warm'); mark.parent.mkdir(parents=True, exist_ok=True); mark.touch()
+    once(name, *pictures)
 
 
 def bursts(name):
@@ -115,9 +123,13 @@ def main():
     for other, still in (('windy', .4), ('night', .15)):  # what sways is no movement of the camera, and in the dark noise counts for more
         if '--' + other in a: a.remove('--' + other); SCENE = SCENE.with_name(other + '.txt'); STILL = still
     if len(a) < 2 or a[0].startswith('-'): sys.exit(__doc__)
-    name, again, screen = a[0], '--again' in a, '--screen' in a; want = [(v.partition(':')[0].strip(), shlex.split(v.partition(':')[2])) for v in a[1:] if v not in ('--again', '--screen')]
+    if wrong := [v for v in a if v.startswith('-') and v not in ('--again', '--screen')]: sys.exit(f'{wrong[0]}: no such option. There are --again, --screen, --windy and --night; options of a variant belong behind its name, all between quotation marks')
+    name, again, screen = tools.name(a[0]), '--again' in a, '--screen' in a; want = tools.variants(v for v in a[1:] if v not in ('--again', '--screen'))
+    if not want and not again: sys.exit(f'What is to be compared? python motion.py {name} "A: OPTIONS" "B: OPTIONS"')
     results = tools.ROOT/'run'; results.mkdir(parents=True, exist_ok=True); listed = results/f'motion-{name}.txt'
+    if again and not want and not listed.exists(): sys.exit(f'There are no pictures of {name} yet: run it once without --again')
     if again and not want: want = [(n, []) for n in listed.read_text(encoding='utf-8').split('\n') if n]
+    if not again and (used := [n for n, _ in want if (tools.DATA/'play'/f'motion-{name}-{n}').exists()]): sys.exit(f'{name} has pictures of {", ".join(used)} already. Take another name, or evaluate them with --again')
     if screen and not tools.ffmpeg(): sys.exit('--screen needs ffmpeg: put it into the PATH or write `ffmpeg = PATH` into benchmark.ini')
     if not again:
         for n, o in want: print(f'{n}: a bit more than a minute. Please do not touch the PC.', flush=True); play(f'motion-{name}-{n}', list(o), screen)
@@ -126,7 +138,7 @@ def main():
     said = [f'{"STOP":10}{"VARIANT":{wide}}{"LOST AT STOP":>14}' + ''.join(f'{"AFTER " + str(n):>9}' for n in (1, 2, 4, 8)) + f'{"DETAIL IN MOTION":>18}{"AT REST":>9}{"FLICKER":>9}']
     for stop in seen[first]:
         for n in seen:
-            s = seen[n][stop]; l = s['lost']; said.append(f'{stop:10}{n:{wide}}{l[0]:14.2f}' + ''.join(f'{l[i]:9.2f}' for i in (1, 2, 4, 8)) + f'{100 * s["moving"] / seen[first][stop]["moving"]:16.0f} %{100 * s["detail"] / seen[first][stop]["detail"]:7.0f} %{s["flicker"]:9.2f}')
+            s = seen[n][stop]; l = s['lost']; said.append(f'{stop:10}{n:{wide}}{l[0]:14.2f}' + ''.join(f'{l[i]:9.2f}' for i in (1, 2, 4, 8)) + f'{100 * s["moving"] / (seen[first][stop]["moving"] or 1e-9):16.0f} %{100 * s["detail"] / (seen[first][stop]["detail"] or 1e-9):7.0f} %{s["flicker"]:9.2f}')
         out = results/f'motion-{name}-{stop}.jpg'; sheet(stop, {n: seen[n][stop] for n in seen}, out, screen); said.append(f'{"":10}picture: {tools.short(out)}')
     print('\n'.join(said)); (results/f'motion-{name}.log').write_text('\n'.join(said) + '\n', encoding='utf-8')
 

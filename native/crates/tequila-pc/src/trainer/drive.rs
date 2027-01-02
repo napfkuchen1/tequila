@@ -170,14 +170,8 @@ pub fn ask(file: Option<(&str, f32, bool)>) -> Result<(), String> {
                 *FOLLOW.lock().unwrap_or_else(|e| e.into_inner()) = Some(Follow { way, went: None, said: Instant::now(), worst: (0.0, 0.0), put: 0 });
                 return Ok(());
             }
-            let line: Vec<[f32; 3]> = text
-                .lines()
-                .filter_map(|l| {
-                    let mut n = l.split_whitespace().map(|w| w.parse::<f32>().ok());
-                    Some([n.next()??, n.next()??, n.next()??])
-                })
-                .collect();
-            let pace: Vec<f32> = text.lines().filter_map(|l| l.split_whitespace().nth(3)?.parse().ok()).collect();
+            let (line, pace): (Vec<[f32; 3]>, Vec<Option<f32>>) = places_of(&text).map_err(|e| format!("{file}: {e}"))?.into_iter().unzip();
+            let pace: Vec<f32> = pace.into_iter().flatten().collect();
             let pace = if pace.len() == line.len() { pace } else { Vec::new() };
             if line.len() < 2 {
                 return Err(format!("{file}: no line in it"));
@@ -400,16 +394,27 @@ pub fn busy() -> bool {
     !idle() || replay::building()
 }
 
+/// The lines `x y z [km/h] ...` of a file. One that is something else is an error: left out, the way would quietly be another one.
+fn places_of(text: &str) -> Result<Vec<([f32; 3], Option<f32>)>, String> {
+    let mut all = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let v = line.split_whitespace().map(|w| w.parse().ok().filter(|n: &f32| n.is_finite())).collect::<Option<Vec<f32>>>();
+        match v.as_deref() {
+            Some(&[x, y, z, ref more @ ..]) => all.push(([x, y, z], more.first().copied())),
+            _ => return Err(format!("line {}: `{line}` is no place, want X Y Z [KMH]", n + 1)),
+        }
+    }
+    Ok(all)
+}
+
 /// `places`: a file of `x y z [km/h]` each. The title's own driver goes there one after another; `out` gets `x y z km/h seconds`.
 pub fn go_trip(places: &str, kmh: f32, style: u64, out: &str) -> Result<(), String> {
     let text = std::fs::read_to_string(places).map_err(|e| format!("{places}: {e}"))?;
-    let places: Vec<([f32; 3], f32)> = text
-        .lines()
-        .filter_map(|l| {
-            let mut n = l.split_whitespace().map(|w| w.parse::<f32>().ok());
-            Some(([n.next()??, n.next()??, n.next()??], n.next().flatten().unwrap_or(kmh)))
-        })
-        .collect();
+    let places: Vec<([f32; 3], f32)> = places_of(&text).map_err(|e| format!("{places}: {e}"))?.into_iter().map(|(at, pace)| (at, pace.unwrap_or(kmh))).collect();
     if places.is_empty() {
         return Err("trip: no places".into());
     }
@@ -455,6 +460,16 @@ fn moments(text: &str) -> Result<Vec<Moment>, String> {
         all.push(Moment { t, at: [x, y, z], eye: [ex, ey, ez, pitch, heading] });
     }
     if all.len() < 2 { Err("want two moments at least".into()) } else { Ok(all) }
+}
+
+/// Whether the title would take a scene's file for this (`traffic`, `walk` or `drive`), for the tests of the scenes.
+#[cfg(test)]
+pub(crate) fn check(kind: &str, text: &str) -> Result<(), String> {
+    match kind {
+        "traffic" => replay::check(text),
+        "walk" => moments(text).map(drop),
+        _ => replay::own(text).and_then(|way| way.map(drop).ok_or_else(|| "no recorded way".into())),
+    }
 }
 
 /// Where everybody is at that second: between two moments evenly, before the first and after the last there.
@@ -663,6 +678,18 @@ mod tests {
         assert!(moments("0 0 0 3 0 -4 5 -6 350").is_err() && moments("0 0 0 3\n1 0 0 3").is_err());
         assert!(moments("1 0 0 3 0 -4 5 -6 350\n1 0 3 3 0 -1 5 -6 10").is_err());
         assert_eq!([0.0, -9.0, 9.0].map(stride), [1.0, 0.6, 2.0]);
+    }
+
+    #[test]
+    fn places_that_are_no_numbers_are_refused_by_their_line() {
+        let file = std::env::temp_dir().join(format!("tequila-places-{}.txt", std::process::id()));
+        let name = file.to_str().unwrap();
+        for wrong in ["1 2 3\nnan 5 6\n", "1 2 3\n4 inf 6\n", "1 2 3\n4 5\n", "1 2 3\n4 5 6 fast\n"] {
+            std::fs::write(&file, wrong).unwrap();
+            assert!(go_trip(name, 60.0, 0, "out.txt").is_err_and(|e| e.contains("line 2")), "trip: {wrong:?}");
+            assert!(ask(Some((name, 60.0, false))).is_err_and(|e| e.contains("line 2")), "drive: {wrong:?}");
+        }
+        std::fs::remove_file(file).unwrap();
     }
 
     #[test]

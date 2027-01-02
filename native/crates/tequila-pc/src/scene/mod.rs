@@ -616,6 +616,7 @@ fn parse(text: &str) -> Result<Vec<Step>, String> {
     let mut names = std::collections::HashSet::new();
     let mut stops = std::collections::HashSet::new();
     let mut camera = false;
+    let (mut walks, mut clock) = (false, false);
     for (n, line) in text.lines().enumerate() {
         // (A `view:` line of the log is steps with `|` between them.)
         let line = line.split('#').next().unwrap_or_default().trim_start();
@@ -642,6 +643,12 @@ fn parse(text: &str) -> Result<Vec<Step>, String> {
                 }
                 Step::Camera(from) => camera = from.is_some(),
                 Step::Glide(_) if !camera => return Err(at("`glide` wants a `camera` before it, since the last `go`".into())),
+                Step::Walk(file) => walks = file.is_some(),
+                Step::LookOn | Step::Drive(Some(_)) | Step::Trip(..) => clock = true,
+                // (Nothing else ends a walk, so this would be waited for until somebody ends the game.)
+                Step::Arrive if walks => return Err(at("`arrive` never comes during a walk, want `walk off` before it".into())),
+                // (Without a clock it waits for nothing, and what follows is measured at the wrong moment.)
+                Step::At(_) if !clock => return Err(at("`at` wants a `lookon`, `drive` or `trip` before it: nothing counts the seconds yet".into())),
                 _ => {}
             }
             steps.push(step);
@@ -2162,6 +2169,46 @@ mod tests {
         };
         let (at_once, later, never) = (ticks(0).unwrap(), ticks(50).unwrap(), ticks(u32::MAX).unwrap());
         assert!(later == at_once + 50 && never > later && never <= at_once + 600, "{at_once} {later} {never}");
+    }
+
+    #[test]
+    fn every_scene_of_the_benchmark_is_understood_with_its_files() {
+        let scenes = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../benchmark/bench/scenes");
+        let mut seen = 0;
+        for folder in std::fs::read_dir(&scenes).unwrap().map(|f| f.unwrap().path()) {
+            for file in std::fs::read_dir(&folder).unwrap().map(|f| f.unwrap().path()) {
+                // (What a scene names is read with it; the recipes are for the scripts.)
+                let name = file.file_name().unwrap().to_string_lossy().into_owned();
+                if !matches!(name.as_str(), "scene.txt" | "night.txt" | "windy.txt") {
+                    continue;
+                }
+                let steps = read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+                for step in &steps {
+                    let (kind, named) = match step {
+                        Step::Traffic(Some(f)) => ("traffic", f),
+                        Step::Drive(Some((f, ..))) => ("drive", f),
+                        Step::Walk(Some(f)) => ("walk", f),
+                        _ => continue,
+                    };
+                    let text = std::fs::read_to_string(named).unwrap_or_else(|e| panic!("{kind} {named}: {e}"));
+                    assert_eq!(crate::trainer::drive::check(kind, &text), Ok(()), "{named}");
+                }
+                seen += 1;
+            }
+        }
+        assert!(seen >= 6, "{seen}");
+    }
+
+    #[test]
+    fn a_scene_that_would_wait_for_ever_or_not_at_all_is_refused() {
+        // A walk is never over by itself, so nothing arrives before `walk off`.
+        assert!(parse("walk a.txt\nlookon\narrive").is_err_and(|e| e.contains("line 3")));
+        assert!(parse("walk a.txt\nlookon\nwalk off\narrive").is_ok());
+        // Without anything that sets off there is no clock to wait for: what follows would be measured at once.
+        assert!(parse("at 5\nmeasure a 10").is_err_and(|e| e.contains("line 1")));
+        for sets_off in ["lookon", "drive a.txt 90", "trip a.txt 60 1 b.txt"] {
+            assert!(parse(&format!("{sets_off}\nat 5\nmeasure a 10")).is_ok(), "{sets_off}");
+        }
     }
 
     #[test]

@@ -20,6 +20,7 @@ if [ -z "$DXC" ]; then
 fi
 export DXC
 mkdir -p "$b"; B=$(cygpath -w "$b")
+trap 'cd "$(dirname "$out")"; rm -rf "$b"' EXIT   # also after a failed build: it takes 10 GB, and would stand in the way of the next one
 git clone -q --no-hardlinks "$src" "$b/tequila"
 git -C "$b/tequila" checkout -q --detach "$sha"
 [ ! -f "$b/tequila/.gitmodules" ] || git -C "$b/tequila" submodule update -q --init --recursive
@@ -36,8 +37,10 @@ export TEQUILA_NATIVE_LIST="$B\\render.pipelines" TEQUILA_NATIVE_DIR="$B\\inner\
 export CARGO_TARGET_DIR="$B\\outer"
 cd "$b/tequila"
 cargo build -j $J --release --locked -p larp --features native-pack --target $T
-mkdir "$out"; cp -r "$lend/D3D12" "$lend/SDL3.dll" "$out/"; touch "$out/tequila-portable.txt"; cp -r "$b/outer/$T/release/shader-replace" "$out/"   # tequila.exe unpacks native\ itself at its first start; the replacement shaders belong to the version
-cp "$b/outer/$T/release/tequila.exe" "$out/"
-printf 'commit %s\nversion %s\nbuilt %s\n' "$(git -C "$b/tequila" rev-parse HEAD)" "$TEQUILA_BUILD_ID" "$(date '+%F %T')" > "$out/origin.txt"
+new="$b/new"   # put together here and moved as a whole: what is broken off never looks like a build
+mkdir "$new"; cp -r "$lend/D3D12" "$lend/SDL3.dll" "$new/"; touch "$new/tequila-portable.txt"; cp -r "$b/outer/$T/release/shader-replace" "$new/"   # tequila.exe unpacks native\ itself at its first start; the replacement shaders belong to the version
+cp "$b/outer/$T/release/tequila.exe" "$new/"
+printf 'commit %s\nversion %s\nbuilt %s\n' "$(git -C "$b/tequila" rev-parse HEAD)" "$TEQUILA_BUILD_ID" "$(date '+%F %T')" > "$new/origin.txt"
+mv "$new" "$out"
 cd "$(dirname "$out")"; rm -rf "$b"   # the build folder of this call only
 cat "$out/origin.txt"; ls -la "$out/tequila.exe"

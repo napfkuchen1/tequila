@@ -255,7 +255,15 @@ pub fn record(file: &str) -> Result<(), String> {
 /// `car MODEL [siren|parked]` begins a vehicle, the lines `SECONDS X Y Z PITCH ROLL YAW` after it are its way. `light SECONDS X Y CYCLE AT RED`: from then on
 /// the lights of the junction at X Y are this far (milliseconds) in a cycle this long.
 fn parse(text: &str) -> Result<Replay, String> {
-    let mut slots: Vec<Slot> = Vec::new();
+    parse_after(Vec::new(), text)
+}
+
+fn slot(model: u64, kind: Option<&str>) -> Slot {
+    Slot { model, siren: kind == Some("siren"), parked: kind == Some("parked"), way: Vec::new(), vehicle: None, name: None, tries: 0, out: false, moved: None, put: 0, off: 0.0, brakes: false, led: true, put_at: None, moves: 0, was: None }
+}
+
+/// The places before the first `car` belong to the last of `slots`. A number that is none (`nan`, `inf`) would go on into the title's physics: refused.
+fn parse_after(mut slots: Vec<Slot>, text: &str) -> Result<Replay, String> {
     let mut lights: HashMap<[i32; 2], Vec<(f32, Light)>> = HashMap::new();
     for (n, line) in text.lines().enumerate() {
         let line = line.split('#').next().unwrap_or("").trim();
@@ -266,21 +274,20 @@ fn parse(text: &str) -> Result<Replay, String> {
         if let Some(car) = line.strip_prefix("car ") {
             let mut words = car.split_whitespace();
             let model = words.next().and_then(|m| u64::from_str_radix(m.trim_start_matches("0x"), 16).ok()).ok_or_else(wrong)?;
-            let kind = words.next();
-            slots.push(Slot { model, siren: kind == Some("siren"), parked: kind == Some("parked"), way: Vec::new(), vehicle: None, name: None, tries: 0, out: false, moved: None, put: 0, off: 0.0, brakes: false, led: true, put_at: None, moves: 0, was: None });
+            slots.push(slot(model, words.next()));
             continue;
         }
         if let Some(light) = line.strip_prefix("light ") {
             let v: Vec<f64> = light.split_whitespace().map_while(|w| w.parse().ok()).collect();
             let &[t, x, y, cycle, at, red] = v.as_slice() else { return Err(wrong()) };
             let all = lights.entry([x as i32, y as i32]).or_default();
-            if cycle < 1000.0 || all.last().is_some_and(|(before, _)| *before >= t as f32) {
+            if [t, x, y, at, red].iter().any(|n| !n.is_finite()) || !(1000.0..=f64::from(u32::MAX)).contains(&cycle) || all.last().is_some_and(|(before, _)| *before >= t as f32) {
                 return Err(wrong());
             }
             all.push((t as f32, Light { cycle: cycle as u32, at: at as u32, red: red != 0.0 }));
             continue;
         }
-        let v: Vec<f32> = line.split_whitespace().map_while(|w| w.parse().ok()).collect();
+        let v: Vec<f32> = line.split_whitespace().map_while(|w| w.parse().ok().filter(|n: &f32| n.is_finite())).collect();
         let (&[t, x, y, z, pitch, roll, yaw], Some(slot)) = (v.as_slice(), slots.last_mut()) else { return Err(wrong()) };
         if slot.way.last().is_some_and(|p| p.t >= t) {
             return Err(format!("line {}: {t} s is not after the place before it", n + 1));
@@ -288,6 +295,11 @@ fn parse(text: &str) -> Result<Replay, String> {
         slot.way.push(Place { t, at: [x, y, z], turn: [pitch, roll, yaw] });
     }
     if slots.is_empty() { Err("no car in it".into()) } else { Ok(Replay { slots, lights, ..Default::default() }) }
+}
+
+#[cfg(test)]
+pub(super) fn check(text: &str) -> Result<(), String> {
+    parse(text).map(drop)
 }
 
 /// The vehicles of the traffic before are used again where the model is the same, and the others wait out of sight: made anew they would only add up.
@@ -492,7 +504,7 @@ pub(super) fn own(text: &str) -> Result<Option<Vec<Place>>, String> {
     if first.is_none_or(|l| l.split_whitespace().count() != 7) {
         return Ok(None);
     }
-    Ok(parse(&format!("car 0\n{text}"))?.slots.pop().map(|s| s.way))
+    Ok(parse_after(vec![slot(0, None)], text)?.slots.pop().map(|s| s.way))
 }
 
 /// How much of the gas and of the brake it takes to be as fast as the way says a moment from now.
@@ -935,6 +947,16 @@ mod tests {
         change();
         assert!(!building() && REPLAY.lock().unwrap().is_none());
         std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn a_number_that_is_none_never_reaches_the_title() {
+        for wrong in ["nan", "inf", "-inf", "1e99"] {
+            assert!(parse(&format!("car 1\n0 {wrong} 0 0 0 0 0\n")).is_err(), "a place: {wrong}");
+            assert!(parse(&format!("car 1\n{wrong} 0 0 0 0 0 0\n")).is_err(), "a time: {wrong}");
+            assert!(parse(&format!("light 0 1 2 {wrong} 0 0\ncar 1\n0 0 0 0 0 0 0\n")).is_err(), "a light: {wrong}");
+            assert!(own(&format!("0 0 0 0 0 0 0\n1 {wrong} 0 0 0 0 0\n")).is_err_and(|e| e.contains("line 2")), "the player's car: {wrong}");
+        }
     }
 
     #[test]
