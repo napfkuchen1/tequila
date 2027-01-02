@@ -2,7 +2,8 @@
 SERIES is what series.py or versions.py saved: series-0101-213455, or only 0101-213455. Otherwise the names of runs, as in compare.py.
 Every number comes from the files of the runs. Runs that do not count are refused, and those a series threw away are named.
 
---primary MEASURE   the one that decides, chosen before the runs: fps (default), low, shown (with generated frames), vram, vrammean, game (its memory), perwatt.
+--primary MEASURE   the one that decides, chosen before the runs: fps (default), low, shown (with generated frames), vram, vrammean, gameram, game (its memory), perwatt.
+                    All of them are of the game alone. Runs from before that was asked for have only cardvram, the memory of the whole card
                     One part of the scene instead of all of them: fps:city-walk
 --of NAME           the variant to compare with the first, if the series has more than two
 --title TEXT        the heading, e.g. "Frame generation 2x"
@@ -21,14 +22,16 @@ import compare, run, system, tools
 # fps and 1 % low have none, so that they say the same as compare.py.
 MEASURES = {
     'fps': ('fps', '', 1, 1, 0), 'low': ('1 % low, fps', '', 1, 1, 0), 'shown': ('fps on the screen, with generated frames', '', 0, 1, .9), 'longest': ('longest frame', 'ms', 0, -1, 3.7),
-    'busy': ('Graphics card busy', '%', 0, 0, .6), 'clock': ('Graphics card clock', 'MHz', 0, 0, 2), 'power': ('Graphics card power', 'W', 0, 0, 1.3), 'perwatt': ('fps for 100 W of the card', '', 1, 1, .08), 'temp': ('Graphics card temperature, at most', 'C', 0, 0, .5),
-    'vram': ('Graphics memory, at most', 'GB', 2, -1, .05), 'vrammean': ('Graphics memory, mean', 'GB', 2, -1, .04), 'cpu': ('Processor busy', '%', 0, 0, .2), 'thread': ('Its busiest thread', '%', 0, 0, .4),
-    'game': ('Memory of the game, at most', 'GB', 1, -1, .06), 'ram': ('Memory of the whole PC, at most', 'GB', 1, 0, .2)}
-DECIDE = ('fps', 'low', 'shown', 'vram', 'vrammean', 'game', 'perwatt')  # the others are neither good nor bad by themselves (fewer frames need less power), or too much chance (one long frame, other programs in the memory)
+    'gamebusy': ('The game: graphics card', '%', 0, 0, .6), 'vram': ('The game: graphics memory, at most', 'GB', 2, -1, .05), 'vrammean': ('The game: graphics memory, mean', 'GB', 2, -1, .04), 'gamecpu': ('The game: processor', '%', 0, 0, .2),
+    'gameshare': ('The game: part of all the card did', '%', 0, 0, .2), 'gameram': ('The game: memory in the RAM, at most', 'GB', 1, -1, .2), 'game': ('The game: memory reserved, at most', 'GB', 1, -1, .06),
+    'busy': ('Whole PC: graphics card', '%', 0, 0, .6), 'clock': ('Graphics card clock', 'MHz', 0, 0, 2), 'power': ('Graphics card power', 'W', 0, 0, 1.3), 'perwatt': ('fps for 100 W of the card', '', 1, 1, .08), 'temp': ('Graphics card temperature, at most', 'C', 0, 0, .5),
+    'cardvram': ('Whole PC: graphics memory, at most', 'GB', 2, -1, .05), 'cpu': ('Whole PC: processor', '%', 0, 0, .2), 'thread': ('Whole PC: busiest thread of the processor', '%', 0, 0, .4), 'ram': ('Whole PC: memory, at most', 'GB', 1, 0, .2)}
+DECIDE = ('fps', 'low', 'shown', 'vram', 'vrammean', 'gameram', 'game', 'perwatt', 'cardvram')  # the others are neither good nor bad by themselves (fewer frames need less power), or too much chance (one long frame, other programs in the memory)
 ALL = 'overall'
 # What the first lines say, whichever measure decides: who saves memory at the same fps did not change nothing.
 SPEED = {'fps': 'fps', 'low': '1 % low', 'shown': 'fps on the screen'}
-HARDWARE = {'vram': 'graphics memory', 'game': "the game's memory", 'busy': 'graphics card busy', 'power': 'its power', 'cpu': 'processor busy'}
+HARDWARE = {'vram': "the game's graphics memory", 'game': "the game's memory", 'gamebusy': "the game's use of the card", 'power': 'power of the card', 'gamecpu': "the game's use of the processor"}
+WHOLE = {'vram': ('cardvram', 'graphics memory (whole PC)'), 'gamebusy': ('busy', 'graphics card (whole PC)'), 'gamecpu': ('cpu', 'processor (whole PC)')}  # in place of what older runs did not ask for
 
 
 def measures(name):
@@ -39,7 +42,8 @@ def measures(name):
         inside = lambda rows: [v for p in of for t, v in rows if p[1] - p[3] <= t <= p[1]]
         g, h, s = inside(gpu), inside(hw), inside(shown); col = lambda rows, i: [r[i] for r in rows if len(r) > i]; gb = lambda v: v / 1024 if v else None
         m = dict(fps=score[part][0], low=score[part][1], longest=max(p[6] for p in of), shown=run.mean(s), busy=run.mean(col(g, 1)), clock=run.mean(col(g, 2)), power=run.mean(col(g, 5)), temp=run.most(col(g, 4)),
-                 vram=gb(run.most(col(g, 0))), vrammean=gb(run.mean(col(g, 0))), cpu=run.mean(col(h, 0)), thread=run.mean(col(h, 1)), ram=gb(run.most(col(h, 2))), game=gb(run.most(col(h, 5))))
+                 cardvram=gb(run.most(col(g, 0))), cpu=run.mean(col(h, 0)), thread=run.mean(col(h, 1)), ram=gb(run.most(col(h, 2))), vrammean=gb(run.mean(col(h, 7))))
+        m['gamecpu'], m['gameram'], m['game'], m['vram'], m['gamebusy'], m['gameshare'] = run.by_game(h)
         if m['power']: m['perwatt'] = 100 * m['fps'] / m['power']
         out[part] = {k: v for k, v in m.items() if v is not None}
     return out
@@ -137,7 +141,7 @@ def report(sides, lost=(), primary='fps', title='', pc=False):
     if any(set(g) != set(got[ra[0]]) for g in got.values()): sys.exit('The runs measured different parts')
     if part not in names: sys.exit(f'--primary {primary}: the scene has {", ".join(p for p in names if p != ALL)}')
     have = lambda k, p: all(k in got[r][p] for r in ra + rb); col = lambda rs, k, p: [got[r][p][k] for r in rs]
-    if not have(key, part): sys.exit(f'--primary {primary}: not every run has a value for that' + ('. It is there only with --frame-generation' if key == 'shown' else ''))
+    if not have(key, part): sys.exit(f'--primary {primary}: not every run has a value for that' + ('. It is there only with --frame-generation' if key == 'shown' else '. They are from before the game alone was asked for: --primary cardvram has the whole card' if key in ('vram', 'vrammean') else ''))
     va, vb = version(ra[0]), version(rb[0]); oa, ob = options(ra[0]), options(rb[0]); first = facts[ra[0]]
     for rs, v, n in ((ra, va, na), (rb, vb, nb)):
         if any(version(r)['label'] != v['label'] or facts[r]['exe'] != facts[rs[0]]['exe'] for r in rs): sys.exit(f'The runs of {n} are of different builds')
@@ -146,7 +150,8 @@ def report(sides, lost=(), primary='fps', title='', pc=False):
     say = {'better': 'better', 'worse': 'worse', 'no clear difference': 'no clear difference', '': 'not decided'}[word]
     o = [f'### {title or f"{nb} against {na}"}', '', f'**Result on this PC: {say}.** {cell(nb)} against {cell(na)}, {what}: {by:+.1f} %' + (f' +/-{m:.1f} (95 %), {len(ra)} and {len(rb)} runs.' if m is not None else '. One run of a side says nothing about chance: two of each at least.')]
     if word == 'no clear difference': o.append(f'With this many runs a difference below about {m:.1f} % cannot be seen. That does not mean there is none.')
-    for l in (brief(w, names_, lambda k: have(k, ALL), lambda k: (col(ra, k, ALL), col(rb, k, ALL))) for w, names_ in (('Speed', SPEED), ('Hardware', HARDWARE))): o += ['', l] if l else []
+    use = dict((k, n) if k not in WHOLE or have(k, ALL) else WHOLE[k] for k, n in HARDWARE.items())
+    for l in (brief(w, names_, lambda k: have(k, ALL), lambda k: (col(ra, k, ALL), col(rb, k, ALL))) for w, names_ in (('Speed', SPEED), ('Hardware', use))): o += ['', l] if l else []
     differs = sorted({k for k in oa | ob if oa.get(k) != ob.get(k)}); same = va['label'] == vb['label'] and facts[ra[0]]['exe'] == facts[rb[0]]['exe']
     o += ['', '**What was compared**', '', *leveled(['', na, nb], [['Version of Tequila', va['version'], vb['version']], ['Build', va['label'], vb['label']], *([['Made of', va['made'] or '?', vb['made'] or '?']] if va['made'] or vb['made'] else []),
           *([['Nearest release of its base', va['tag'] or '?', vb['tag'] or '?']] if va['tag'] or vb['tag'] else []), ['Commit of the build', va['built'][:9] or '?', vb['built'][:9] or '?'], *([k, oa.get(k, 'not set'), ob.get(k, 'not set')] for k in differs)]), '']
@@ -157,9 +162,10 @@ def report(sides, lost=(), primary='fps', title='', pc=False):
           ['Runs', ', '.join(n for _, n in starts)], ['Played', ' to '.join(dict.fromkeys(s[:16].replace('T', ' ') for s in (starts[0][0], starts[-1][0])))], ['Benchmark', git('log', '-1', '--format=%h', '--', '.') + (', changed since' if git('status', '--porcelain', '--', 'bench') else '') or '?']])
     notes = [f'The two sides had a different {w}.' for w in ('profile', 'upscaler', 'display', 'driver', 'limiter') if len({f[w] for f in facts.values()}) > 1]
     o += ['', '**Frames**', '', *rows(['', na, nb, 'Difference', ''], [[f'{p}, {MEASURES[k][0]}', *compared(k, col(ra, k, p), col(rb, k, p))] for p in names for k in ('fps', 'low', 'shown', 'longest') if have(k, p)])]
-    o += ['', '**Hardware**', '', *rows(['', na, nb, 'Difference', ''], [[MEASURES[k][0] + (f', {p}' if p != ALL else ''), *compared(k, col(ra, k, p), col(rb, k, p))] for k in list(MEASURES)[4:] for p in ([*names] if k == 'busy' else [ALL]) if have(k, p)])]
-    if gone := [MEASURES[k][0].lower() for k in ('busy', 'power', 'vram', 'ram') if not have(k, ALL)]: notes.append(f'Not measured on this PC: {", ".join(gone)}.')
-    o += ['', f'+/- is what chance alone may make (t-test at 95 %). Only **{what}** decides, as it was chosen for that: of this many lines one or the other differs by chance.' + (' Graphics memory is that of the whole card, with what Windows and other programs hold.' if have('vram', ALL) else '')]
+    o += ['', '**Hardware**', '', *rows(['', na, nb, 'Difference', ''], [[MEASURES[k][0] + (f', {p}' if p != ALL else ''), *compared(k, col(ra, k, p), col(rb, k, p))] for k in list(MEASURES)[4:] for p in ([*names] if k == 'busy' or k == 'gamebusy' else [ALL]) if have(k, p)])]
+    if gone := [MEASURES[k][0].lower() for k in ('busy', 'power', 'cardvram', 'ram') if not have(k, ALL)]: notes.append(f'Not measured on this PC: {", ".join(gone)}.')
+    if gone := [n for k, (_, n) in WHOLE.items() if not have(k, ALL)]: notes.append(f'Not known for the game alone, so it stands for everything that ran: {", ".join(gone)}.')
+    o += ['', f'+/- is what chance alone may make (t-test at 95 %). Only **{what}** decides, as it was chosen for that: of this many lines one or the other differs by chance.' + ' **The game** is what it used by itself, as Windows counts it: for the card that is less than what nvidia-smi says of the whole PC, unless it is at its limit, as nvidia-smi counts short pauses too. **Whole PC** has Windows and every other program in it.']
     if lost: o += ['', '**Thrown away**', '', *('- ' + cell(re.sub(r'[A-Za-z]:[\\/]\S+', '(path)', l)) for l in lost)]
     if pc:
         sheet = system.facts(); o += ['', '**The PC**', '', system.table(sheet)]; now = next((v for k, v in sheet if k == 'Graphics driver'), '')

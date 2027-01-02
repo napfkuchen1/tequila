@@ -1,5 +1,5 @@
 """Checks the scripts without the game, in a second: python -m unittest"""
-import contextlib, importlib.util, io, json, random, re, sys, tempfile, unittest
+import contextlib, importlib.util, io, json, os, random, re, sys, tempfile, time, unittest
 from pathlib import Path
 from unittest import mock
 import compare, hw, report, run, system, tools
@@ -323,8 +323,13 @@ class System(unittest.TestCase):
 
     def test_the_pc_is_one_table(self):
         f = dict(system.rows(self.SAID, [self.CARD], [16384.0], (3440, 1440, 144)))
-        self.assertEqual((f['Graphics card'], f['Graphics driver'], f['Resizable BAR']), ('NVIDIA GeForce RTX 4070 Ti, 12 GB', '621.47 (32.0.16.2147, 2026-11-27)', 'on')); self.assertEqual(f['Power limit'], '200 W (default 285 W)')
+        self.assertEqual((f['Graphics card'], f['Graphics driver'], f['Resizable BAR']), ('NVIDIA GeForce RTX 4070 Ti, 12 GB', '621.47 (2026-11-27)', 'on')); self.assertEqual(f['Power limit'], '200 W (default 285 W)')
         self.assertEqual((f['Processor'], f['Memory'], f['Power plan']), ('13th Gen Intel Core i9-13900K, 24 cores, 32 threads', '64 GB, 2 x 32 GB DDR5, 4800 MT/s', 'Balanced')); self.assertEqual(system.table(list(f.items())).count('\n'), len(f) + 1)
+
+    def test_the_driver_has_the_number_its_maker_gives_it(self):
+        for card, windows, said in (('NVIDIA GeForce RTX 4070 Ti', '32.0.16.2147', '621.47'), ('NVIDIA GeForce RTX 2080', '32.0.15.7216', '572.16'), ('NVIDIA X', '31.0.15.99', '500.99'), ('NVIDIA X', '?', '?'), ('NVIDIA X', '621.47', '621.47'), ('AMD Radeon RX 9070 XT', '32.0.21001.9024', '32.0.21001.9024'), ('Intel(R) Arc(TM) B580', '32.0.101.6130', '32.0.101.6130')):
+            self.assertEqual(tools.driver_number(card, windows), said)
+        self.assertEqual(dict(system.rows(self.SAID, [], [], None))['Graphics driver'], '621.47 (2026-11-27)', 'without nvidia-smi')
 
     def test_what_nobody_says_is_not_available(self):
         self.assertEqual({v for _, v in system.rows({}, [], [], None)}, {system.UNKNOWN})
@@ -339,11 +344,11 @@ class Report(unittest.TestCase):
         d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); self.data = Path(d.name); (self.data/'run').mkdir()
         for what in (mock.patch.object(tools, 'DATA', self.data), mock.patch.object(run, 'RESULTS', self.data/'run'), mock.patch.object(report, 'git', lambda *a: '')): what.start(); self.addCleanup(what.stop)
 
-    def made(self, name, fps, vram=8000, build='main-1a2b3c4d5', ini=(), sets=(), **result):
+    def made(self, name, fps, vram=8000, own=True, build='main-1a2b3c4d5', ini=(), sets=(), **result):
         d = self.data/'play'/name; d.mkdir(parents=True); t0 = 1798761600; stamp = lambda s: f'2027-01-01T00:{s // 60:02}:{s % 60:02}.000000Z'  # that is 00:00 UTC
         (d/'outer.log').write_text(f'tequila build version="1.1.0" build="TEQUILA-BUILD-ID:{build};"\nnative         NVIDIA GeForce RTX 4070 Ti, driver 32.0.16.2147, programs\n' + ''.join(f'{stamp(end)}  INFO tequila_pc::scene: scene: score {n}: {round(fps * 30)} frames in 30.0 s, {fps:.1f} fps, 1% low {fps * .8:.1f}, 0.1% low 9.0, median 20.0 ms, 99th percentile 30.0 ms, longest 40.0 ms, over 25 ms: 1\n' for n, end in (('walk', 60), ('drive', 120))))
         (d/'config.json').write_text(json.dumps(dict(overlay='small', scene='scenes/short/scene.txt', exe=build, ini=list(ini), set=list(sets), free=True, start=f'2027-01-01T00:0{len(list((self.data/"play").iterdir()))}:00', cmd=[]))); (d/'result.json').write_text(json.dumps(dict(valid=True, compare=True) | result))
-        (d/'hw.csv').write_text('t,cpu,cpu_max_thread,ram_used_mib,commit_mib,game_ws_mib,game_private_mib\n' + ''.join(f'{t0 + s}.0,30,70,30000,1,1,20480\n' for s in range(121)))
+        (d/'hw.csv').write_text('t,cpu,cpu_max_thread,ram_used_mib,commit_mib,game_ws_mib,game_private_mib' + (',game_cpu,game_vram_mib,game_gpu,all_gpu' if own else '') + '\n' + ''.join(f'{t0 + s}.0,30,70,30000,1,15360,20480' + (f',28.5,{vram - 1024 if s >= 30 else 99999},90.0,90.0' if own else '') + '\n' for s in range(121)))
         (d/'gpu.csv').write_text(''.join(f'{run.datetime.fromtimestamp(t0 + s):%Y/%m/%d %H:%M:%S}.000, {vram if s >= 30 else 99999}, 97, 2750, 1300, 70, 200.00, 0x0, 4, 0\n' for s in range(121)))
 
     def six(self, a=50, b=45, **more):
@@ -359,14 +364,32 @@ class Report(unittest.TestCase):
     def test_a_series_becomes_a_report(self):
         self.six(vram=9216); t = self.said('0101-000000')
         self.assertIn('**Result on this PC: worse.** pr against main, fps: -10.0 %', t); self.assertIn('| Runs | main, pr, main, pr, main, pr |', t); self.assertIn('thrown away', t.lower()); self.assertIn('0xc0000005', t)
-        self.assertRegex(t, r'\| Graphics memory, at most \| 7\.81 / 7\.81 / 7\.81 GB \| 9\.00 / 9\.00 / 9\.00 GB \| \+15\.2 % \+/-[\d.]+ \| worse \|'); self.assertRegex(t, r'\| Graphics card busy \|.*no clear difference \|')
-        self.assertEqual(report.unfit(t), []); self.assertIn('Graphics memory, at most: +15.2 %', self.said('series-0101-000000.log', '--primary', 'vram')); self.assertIn('fps in walk', self.said('0101-000000', '--primary', 'fps:walk'))
+        self.assertRegex(t, r'\| The game: graphics memory, at most \| 6\.81 / 6\.81 / 6\.81 GB \| 8\.00 / 8\.00 / 8\.00 GB \| \+17\.4 % \+/-[\d.]+ \| worse \|'); self.assertRegex(t, r'\| The game: graphics card \|.*no clear difference \|'); self.assertRegex(t, r'\| Whole PC: graphics memory, at most \| 7\.81 /')
+        self.assertEqual(report.unfit(t), []); self.assertIn('The game: graphics memory, at most: +17.4 %', self.said('series-0101-000000.log', '--primary', 'vram')); self.assertNotIn('Not known for the game alone', t); self.assertIn('fps in walk', self.said('0101-000000', '--primary', 'fps:walk'))
         names = [f'{n}-0101-000000-{i}' for n in ('main', 'pr') for i in (1, 2, 3)]; self.assertIn('fps: -10.0 %', self.said(*names[:3], '--', *names[3:], '--title', 'x'))
 
     def test_speed_and_hardware_are_two_answers(self):
         self.six(50, 50, vram=7000); t = self.said('0101-000000'); self.assertIn('**Result on this PC: no clear difference.**', t); self.assertIn('**Speed:** No clear difference: fps, 1 % low.', t)
-        self.assertRegex(t, r"\*\*Hardware:\*\* graphics memory -12\.5 % \(7\.81 to 6\.84 GB, better\)\. No clear difference: the game's memory, graphics card busy, its power, processor busy\."); self.assertIn('that of the whole card', t)
-        one = self.said('main-0101-000000-1', '--', 'pr-0101-000000-1'); self.assertIn('Not decided, one run of a side: graphics memory -12.5 %', one); self.assertEqual(report.brief('Hardware', report.HARDWARE, lambda k: False, None), '')
+        self.assertRegex(t, r"\*\*Hardware:\*\* the game's graphics memory -14\.3 % \(6\.81 to 5\.84 GB, better\)\. No clear difference: the game's memory, the game's use of the card, power of the card, the game's use of the processor\."); self.assertIn('**Whole PC** has Windows and every other program', t)
+        one = self.said('main-0101-000000-1', '--', 'pr-0101-000000-1'); self.assertIn('Not decided, one run of a side: the game\'s graphics memory -14.3 %', one); self.assertEqual(report.brief('Hardware', report.HARDWARE, lambda k: False, None), '')
+
+    def test_runs_from_before_the_game_alone_was_asked_for(self):
+        self.six(50, 50, vram=7000, own=False); t = self.said('0101-000000')
+        self.assertIn('graphics memory (whole PC) -12.5 %', t); self.assertIn('The game: memory in the RAM, at most | 15.0', t); self.assertNotIn('The game: graphics', t); self.assertIn('Not known for the game alone, so it stands for everything that ran: graphics memory (whole PC), graphics card (whole PC), processor (whole PC).', t)
+        self.assertIn('--primary cardvram has the whole card', self.said('0101-000000', '--primary', 'vram')); self.assertIn('-12.5 %', self.said('0101-000000', '--primary', 'cardvram'))
+
+    def test_what_the_game_alone_uses(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d)/'hw.csv'; f.write_text('t,a\n1.0,30,70,30000,1,1024,2048,12.5,,,\n2.0,30,70,30000,1,3072,2048,13.5,,40.0,50.0\n'); self.assertEqual(run.by_game([v for _, v in run.table(f, True)]), (13, 3, 2, None, 40, 80))
+            f.write_text('t,a\n1.0,30,70,30000,1,1024,2048\n'); self.assertEqual(run.by_game([v for _, v in run.table(f, True)]), (None, 1, 2, None, None, None))
+
+    def test_windows_is_asked_about_one_program(self):
+        card = hw.Card(); self.assertEqual(card.look(0, 1.0), (None, None, None))
+        for at in (1.0, 2.0):  # (this test draws nothing: no memory of a card, or hardly any)
+            vram, busy, everyone = card.look(os.getpid(), at); self.assertTrue(vram is None or 0 < vram < 2000); self.assertTrue(all(v is None or 0 <= v <= 100 for v in (busy, everyone)))
+        with tempfile.TemporaryDirectory() as d:
+            stop = hw.start(str(Path(d)/'hw.csv'), os.getpid); time.sleep(2.5); stop.set(); time.sleep(.3); rows = run.table(Path(d)/'hw.csv', True)
+            self.assertTrue(rows); self.assertEqual({len(v) for _, v in rows}, {10}); self.assertTrue(all(v[4] > 0 and v[6] is not None and 0 <= v[6] <= 100 for _, v in rows))
 
     def test_it_says_the_same_as_compare(self):
         for a, b in (([42.7, 41.4, 42.4], [41.3, 41.5, 42.2]), ([38.5, 38.1, 38.7], [34.9, 34.9, 35.0]), ([50, 50], [50, 50.1])):
