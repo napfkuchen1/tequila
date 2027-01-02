@@ -300,4 +300,49 @@ class Cards(unittest.TestCase):
         self.assertEqual((n, {r[2] for _, r in got}, run.mean([r[5] for _, r in got])), (1, {2700}, None))
 
 
+GUIDE = tools.ROOT.parent/'docs'/'benchmark.md'
+
+
+@unittest.skipUnless(GUIDE.is_file(), 'the folder benchmark alone, without the documents of Tequila')
+class Guide(unittest.TestCase):
+    """docs/benchmark.md has what the scripts have. Whoever adds an option, a variable or a key adds it there as well."""
+    def setUp(self):
+        self.text = GUIDE.read_text(encoding='utf-8'); self.code = {p.name: p.read_text(encoding='utf-8') for p in tools.BENCH.glob('*.py') if p != Path(__file__).resolve()}
+        self.options = {o for name, t in self.code.items() if name != 'make_ride.py' for o in re.findall(r"(?:add_argument\(|option\(a, |\['?|in \()'(--[a-z][a-z-]+)'", t) + re.findall(r'(?<![\w-])--[a-z][a-z-]+', t.split('"""')[1] if t.startswith('"""') else '')}  # the calls, and what the text at the top of the file says
+
+    def missing(self, names): return sorted(n for n in names if not re.search(rf'(?<![\w-]){re.escape(n)}(?![\w-])', self.text))
+
+    def test_every_option_is_in_it(self):
+        self.assertLess({'--scene', '--build', '--warm-up', '--no-warm-up', '--burst', '--reviewed', '--times', '--windy', '--again', '--menu', '--points'}, self.options, 'this test no longer finds the options')
+        self.assertEqual(self.missing(self.options), [])
+
+    def test_no_option_is_in_it_that_is_gone(self):
+        known = self.options | {'--unshallow', '--depth', '--locked', '--lib'}  # git and cargo
+        self.assertEqual(sorted(set(re.findall(r'(?<![\w-])--[a-z][a-z-]+', self.text)) - known), [])
+
+    def test_every_setting_and_variable_the_benchmark_cares_for_is_in_it(self):
+        self.assertEqual(self.missing([*tools.FREE_INI, *tools.FREE_SET, *tools.MAKERS, *tools.KEPT, 'LARP_UNFOCUSED_FPS', 'LARP_LOG', *tools.LEFT_OUT]), [])
+        for k, v in {**tools.FREE_INI, **tools.FREE_SET}.items(): self.assertRegex(self.text, rf'(?m)^\|[^|]*`{k}`[^|]*\|[^|]*`{v}`', f'{k} is {v} in every run')
+
+    def test_every_profile_key_and_weather_is_in_it(self):
+        import scenes
+        keys = set(re.findall(r"(?:given|program|ask)\('([a-z-]+)'", self.code['tools.py'])) | {'data', 'build'}; self.assertLess({'game', 'tequila', 'source', 'ffmpeg'}, keys)
+        self.assertEqual(self.missing([*tools.PROFILES, *(f'`{k}`' for k in (*keys, *scenes.DEFAULT, *scenes.WEATHER))]), [])
+
+    def test_every_step_of_a_scene_is_in_it(self):
+        steps = set(re.findall(r'(?m)^#   ([a-z]+)\b', (tools.ROOT.parent/'native'/'docs'/'scenes'/'test-spot.txt').read_text(encoding='utf-8'))); self.assertGreater(len(steps), 30)
+        self.assertEqual(self.missing(f'`{s}`' for s in steps if s != 'set'), [])
+
+    def test_its_links_lead_somewhere(self):
+        def anchors(text):  # as GitHub makes them
+            return {re.sub(r'[^\w\- ]', '', re.sub(r'`', '', h)).strip().lower().replace(' ', '-') for h in re.findall(r'(?m)^#+ (.+)$', re.sub(r'(?ms)^```.*?^```', '', text))}
+        for file in (GUIDE, tools.ROOT/'README.md'):
+            text = file.read_text(encoding='utf-8')
+            for to in re.findall(r'\]\(([^)\s]+)\)', text):
+                if to.startswith('http'): continue
+                path, _, at = to.partition('#'); there = (file.parent/path).resolve() if path else file
+                self.assertTrue(there.exists(), f'{file.name}: {to}')
+                if at: self.assertIn(at, anchors(there.read_text(encoding='utf-8')), f'{file.name}: {to}')
+
+
 if __name__ == '__main__': unittest.main()

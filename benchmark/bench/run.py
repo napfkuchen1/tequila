@@ -246,7 +246,7 @@ def menu():
     print("""
   TEQUILA BENCHMARK
 
-  1  Short    1 minute measured,  about 3 minutes in all
+  1  Short    1 minute measured,  about 2 minutes in all
   2  Medium   3 minutes measured, about 6 minutes in all
   3  Long     7 minutes measured, about 11 minutes in all
   4  Another scene
