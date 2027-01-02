@@ -63,11 +63,15 @@ pub(crate) const MIDDLE: f32 = 1.03;
 /// collision around the player, and (when the count of texture reads and loads
 /// is known) fewer than `LOAD_QUIET_STREAMED` of them in the last
 /// `LOAD_WINDOW_MS` window; never less than `LOAD_LEAST_MS`, never more than
-/// `LOAD_MOST_MS`.
+/// `LOAD_MOST_MS`. A busy place streams on for ever (about 165 a second in a
+/// street full of people): from `LOAD_STEADY_MS` on, fewer than
+/// `LOAD_STEADY_STREAMED` in the window are enough.
 const LOAD_LEAST_MS: u128 = 3_000;
 const LOAD_MOST_MS: u128 = 20_000;
 const LOAD_WINDOW_MS: u128 = 1_000;
 const LOAD_QUIET_STREAMED: u64 = 100;
+const LOAD_STEADY_MS: u128 = 6_000;
+const LOAD_STEADY_STREAMED: u64 = 250;
 /// The picture's camera this near the player shows the player's place: on
 /// foot the title keeps it a few metres behind.
 pub(super) const CAMERA_M: f32 = 25.0;
@@ -118,8 +122,9 @@ impl Load {
             self.window_ms = now_ms;
             self.window_streamed = streamed;
         }
-        let quiet = streamed.is_none() || (self.windows > 0 && self.last.is_some_and(|n| n < LOAD_QUIET_STREAMED));
         let waited = now_ms.saturating_sub(self.from_ms);
+        let enough = if waited >= LOAD_STEADY_MS { LOAD_STEADY_STREAMED } else { LOAD_QUIET_STREAMED };
+        let quiet = streamed.is_none() || (self.windows > 0 && self.last.is_some_and(|n| n < enough));
         let verdict = if waited >= LOAD_LEAST_MS && collision && quiet {
             Loaded::Ready
         } else if waited >= LOAD_MOST_MS {
@@ -522,6 +527,25 @@ mod tests {
         // Past the least wait, but the last window was busy.
         assert_eq!(load.tick(3_000, Some(9_010), true), (Some(Some(4_000)), Loaded::Waiting));
         assert_eq!(load.tick(4_000, Some(9_015), true), (Some(Some(5)), Loaded::Ready));
+    }
+
+    #[test]
+    fn a_place_that_streams_on_evenly_is_loaded_at_the_steady_wait() {
+        let mut load = Load::new(0, Some(0));
+        for second in 1..6 {
+            assert_eq!(load.tick(second * 1_000, Some(second as u64 * 165), true).1, Loaded::Waiting);
+        }
+        assert_eq!(load.tick(LOAD_STEADY_MS, Some(6 * 165), true).1, Loaded::Ready);
+    }
+
+    #[test]
+    fn a_burst_at_the_steady_wait_holds_it() {
+        let mut load = Load::new(0, Some(0));
+        for second in 1..6 {
+            assert_eq!(load.tick(second * 1_000, Some(second as u64 * 165), true).1, Loaded::Waiting);
+        }
+        assert_eq!(load.tick(LOAD_STEADY_MS, Some(5 * 165 + 400), true).1, Loaded::Waiting);
+        assert_eq!(load.tick(LOAD_STEADY_MS + 1_000, Some(6 * 165 + 400), true).1, Loaded::Ready);
     }
 
     #[test]
