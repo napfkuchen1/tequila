@@ -2,7 +2,7 @@
 
 `benchmark.ini` in the folder benchmark comes first (one `key = value` a line, see README.md), then the usual places, then a question.
 Run it directly to see what was found: python tools.py"""
-import ctypes, functools, json, os, re, shlex, shutil, subprocess, sys, time
+import csv, ctypes, functools, json, os, re, shlex, shutil, subprocess, sys, time
 from datetime import datetime
 from pathlib import Path
 if sys.maxsize < 1 << 32: sys.exit('This Python has 32 bits. The benchmark looks into Windows of 64 bits: install the 64-bit Python from https://python.org')
@@ -346,6 +346,7 @@ def checked(options):
         if what == '--ini' and not v: sys.exit(f'{what} {kv}: the value is missing')
         if what == '--ini' and k == 'resolution': sys.exit(f'{what} {kv}: every run has the size of --resolution, 2560x1440 without it. Say it there')
         if what == '--set' and k in KEPT: sys.exit(f'--set {kv}: the benchmark needs {k} itself ({KEPT[k]})')
+        if what == '--set' and k in ('LARP_RT', 'LARP_MENU_RT'): sys.exit(f'--set {kv}: the native version does not listen to {k}, rays would be traced all the same. Say --ini ray_tracing=off (or hardware)')
         if k == 'LARP_LOG' and not re.search(r'(^|,)\s*(info|debug|trace)\s*(,|$)', v.lower()): sys.exit(f'--set {kv}: the benchmark reads its results from the log and needs its lines of the level info: LARP_LOG={v + "," if v and "=" in v else ""}info')
         out.append((what, f'{k}={v}'))
     return out
@@ -431,6 +432,14 @@ def limiter_off():
     try: ask = ctypes.WinDLL(str(dll)).GetFlags
     except (OSError, AttributeError): return False
     ask.restype = ctypes.c_uint32; return bool(ask() & 4)  # RTSSHOOKSFLAG_LIMITER_DISABLED in its SDK
+
+
+def largest(listed, least=1024):
+    """[(GB, name)] of the programs with the most memory, of what `tasklist /fo csv /nh` says. Windows itself and this benchmark are not among them."""
+    by = {}
+    for row in csv.reader(listed.splitlines()):
+        if len(row) >= 5 and (kb := re.sub(r'\D', '', row[4])): by[row[0]] = by.get(row[0], 0) + int(kb) / 1024
+    return sorted(((mib / 1024, n) for n, mib in by.items() if mib >= least and n.lower() not in ('python.exe', 'svchost.exe', 'explorer.exe', 'dwm.exe', 'memory compression', 'system', 'msmpeng.exe', 'tequila.exe')), reverse=True)[:5]
 
 
 def rivatuner_limit():
@@ -526,6 +535,18 @@ def outside():
     if sync: why.append('NVIDIA Control Panel, Manage 3D settings: "Vertical sync" is forced on. Set it to "Use the 3D application setting"')
     if limit := rivatuner_limit(): why.append(f'RivaTuner Statistics Server limits the frame rate to {limit:g}. Close it, or set "Framerate limit" to 0')
     if why: sys.exit('Something outside Tequila holds the frame rate back:\n  ' + '\n  '.join(why) + '\nNot started.')
+
+
+DARK = 24  # of 255: what a bar may have at its brightest and still be one (the picture bleeds a little into it in a JPEG, never here)
+
+
+def picture_in(screen, wanted, brightest):
+    """Where the game's picture is on a screen of another shape: the box without the black beside it or above it. The game puts it in the middle, as large as it fits.
+    `brightest(box)` says how bright a part of the screen gets: where a bar is not black it is no bar, and all of it is taken."""
+    (w, h), (pw, ph) = screen, map(int, wanted.split('x')); by = min(w / pw, h / ph); wide, high = min(w, round(pw * by)), min(h, round(ph * by)); x, y = (w - wide) // 2, (h - high) // 2
+    bars = [b for b in ((0, 0, x, h), (x + wide, 0, w, h), (0, 0, w, y), (0, y + high, w, h)) if b[2] - b[0] > 2 and b[3] - b[1] > 2]
+    inner = lambda b: (b[0], b[1], b[2] - 2, b[3]) if b[0] == 0 and b[2] == x else (b[0] + 2, b[1], b[2], b[3]) if b[0] == x + wide else b
+    return (x, y, x + wide, y + high) if bars and all(brightest(inner(b)) <= DARK for b in bars) else (0, 0, w, h)
 
 
 def game_window(found):

@@ -57,6 +57,27 @@ def screen():
     return (m.wide, m.high, m.hz) if ctypes.windll.user32.EnumDisplaySettingsW(None, -1, ctypes.byref(m)) else None
 
 
+def quick():
+    """Windows, the processor and the memory as msinfo32 shows them, without starting a program. What Windows does not say is missing."""
+    import winreg
+    def asked(path, *names):
+        out = []
+        for n in names:
+            try:
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path) as k: out.append(winreg.QueryValueEx(k, n)[0])
+            except OSError: out.append(None)
+        return out
+    class Memory(ctypes.Structure): _fields_ = [('size', w.DWORD), ('load', w.DWORD), ('total', ctypes.c_ulonglong), ('rest', ctypes.c_ulonglong * 6)]
+    name, version, build, small = asked(r'SOFTWARE\Microsoft\Windows NT\CurrentVersion', 'ProductName', 'DisplayVersion', 'CurrentBuild', 'UBR'); cpu, mhz = asked(r'HARDWARE\DESCRIPTION\System\CentralProcessor\0', 'ProcessorNameString', '~MHz'); out = {}
+    if name:  # Windows 11 still calls itself 10 there
+        out['windows'] = ((name.replace('Windows 10', 'Windows 11') if str(build or '').isdigit() and int(build) >= 22000 else name) + f' {version or ""}').strip(); out['build'] = f'{build}.{small}' if small is not None else str(build)
+    if cpu: cpu = re.sub(r'\s+', ' ', cpu).strip(); out['processor'] = cpu if re.search(r'\d ?GHz', cpu) or not mhz else f'{cpu} ({int(mhz / 10 + .5) / 100:.2f} GHz)'
+    m = Memory(); m.size = ctypes.sizeof(m); there = ctypes.c_ulonglong(); kernel = ctypes.windll.kernel32
+    if kernel.GlobalMemoryStatusEx(ctypes.byref(m)):
+        usable = m.total / 2**30; out['usable_mib'] = m.total >> 20; fitted = there.value / 2**20 if kernel.GetPhysicallyInstalledSystemMemory(ctypes.byref(there)) else 0; out['memory'] = f'{fitted:.1f} GB ({usable:.1f} GB usable)' if fitted else f'{usable:.1f} GB usable'
+    return out
+
+
 def rows(of, cards, bars, shows):
     """[(what, value)] from what Windows, nvidia-smi and the screen said."""
     one = lambda v: v if isinstance(v, list) else [v] if v else []

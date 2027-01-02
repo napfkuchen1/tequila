@@ -7,6 +7,7 @@ Plays one scene on one build and sums it up. The summary also goes to benchmark/
 --no-warm-up        never do so: such a run may have hitches later ones do not have
 --build BUILD       a build folder beside bench/ (default: `build` in benchmark.ini, else the newest)
 --overlay KIND      small (default: one line with fps, frame time and load), full (with graphs) or off
+--copy              puts the result as Markdown into the clipboard (share.py does it later as well, and for several runs in one table)
 --compare RUN ...   an earlier run (its name) to put beside this one; without it the summary is about this run alone
 Everything else goes to play.py, e.g.: run.py perf-1 --scene short --ini upscaler_mode=performance
 
@@ -17,13 +18,14 @@ Nothing holds the frames back: no V-Sync, no frame limit below 240, no Reflex, n
 import csv, json, os, re, shutil, subprocess, sys, textwrap, time
 from datetime import datetime
 from pathlib import Path
-import compare, tools
+import compare, frames, tools
 here = Path(__file__).resolve().parent; os.chdir(here); RESULTS = tools.ROOT/'run'
 MINUTES = {'short': 2, 'medium': 6, 'long': 11}
 log = None; said = []; NAME = r'[\w.-]+'  # of a part, as the game allows it
 CONSOLE = r'(?m)^console +(Xbox .+)$'  # in the game's log
 BESIDE = 5  # percent of the processor other programs may use before it is said; twice that, and the run is no longer compared
 FEW, MANY = .05, .2  # part of the vehicles of a scene that are missing: from the first on it is said, from the second on the run is not compared (4 of 41 made no difference that shows)
+FULL, TAKEN = .95, .25  # part of the PC's memory in use, and of the card's before the game starts, from which it is said
 CAPPED = 1.03  # half of the frames came within this much of the shortest time frame_rate allows: the limit decides, not the PC (measured: 1.01 at the limit, 1.38 and more away from it)
 
 
@@ -106,45 +108,62 @@ def played_on(rows, name):
     best = max(same, key=lambda n: mean([r[1] for _, r in by[n]]) or 0, default=0); return best, by.get(best, [])
 
 
-def measured(text):
-    """[(part, its end, frames, seconds, fps, 1 % low, longest ms, median ms)] of a game's log."""
-    return [(m[2], seconds(m[1]), int(m[3]), float(m[4]), float(m[5]), float(m[6]), float(m[8]), float(m[7])) for m in re.finditer(
-        r'(?m)^(\S+Z) .*scene: score (?!all:)([\w.-]+): (\d+) frames in ([\d.]+) s, ([\d.]+) fps, 1% low ([\d.]+),.*?median ([\d.]+) ms.*?longest ([\d.]+) ms', text)]
+def measured(text, play=None):
+    """[(part, its end, frames, seconds, fps, 1 % low, longest ms, median ms)] of a game's log, exactly if the folder of the run has the frames."""
+    return [tuple(p[k] for k in ('name', 'end', 'count', 'seconds', 'fps', 'low', 'longest', 'median')) for p in frames.of(text, play)]
 
 
 def with_generated(text):
-    """[(time, fps on the screen with the generated frames)] of a game's log."""
-    return [(seconds(t), float(v)) for t, v in re.findall(r'(?m)^(\S+Z) .*render::frames: .*?; ([\d.]+) fps with generated ones', text)]
+    """[(time, rendered fps, fps on the screen with the generated frames)] of a game's log: a line every few seconds, for the time before it."""
+    return [(seconds(t), float(own), float(all_)) for t, own, all_ in re.findall(r'(?m)^(\S+Z) .*render::frames: ([\d.]+) fps.*?; ([\d.]+) fps with generated ones', text)]
+
+
+def on_screen(text, end, long, fps):
+    """The fps on the screen of a part that rendered `fps`; None without generated frames. The lines of the log begin before the part does, so they only say how many
+    pictures came of one frame: Streamline counts them, and without it the two rates do, roughly. More than were asked for it cannot be."""
+    there = [(int(n), float(x) * int(n)) for t, x, n in re.findall(r'(?m)^(\S+Z) .*Streamline showed ([\d.]+) pictures to each of (\d+) frames', text) if end - long <= seconds(t) <= end] or [(own, all_) for t, own, all_ in with_generated(text) if end - long <= t <= end]; asked = re.search(r'frame_generation=(\d)x', text)
+    if not there or not sum(own for own, _ in there): return None
+    by = sum(all_ for _, all_ in there) / sum(own for own, _ in there); return fps * max(1, min(by, int(asked[1]) if asked else by))
+
+
+def screen(text, parts):
+    """on_screen() of several parts [(end, seconds, fps)] together."""
+    each = [(on_screen(text, *p), p[1]) for p in parts]; return sum(v * s for v, s in each) / sum(s for _, s in each) if each and all(v is not None for v, _ in each) else None
 
 
 def summary(name, build, scene, text, looked, overlay, asked, fg=None, unlocker=False, profile='series-s', warmed='', again=True, crashed=(), short=(), extra=()):
+    import report, share  # (they need this module themselves)
     play = tools.DATA/'play'/name; warn = []; never = []; generated = bool(re.search(r'generated frames [1-9]', looked))  # never: these warnings take the run out of every comparison
     find = lambda pattern: (m := re.search(pattern, text)) and m[1].strip()
     settings = dict(re.findall(r'(\w+)=([^,\s]+)', find(r'(?m)^settings .*?options set: (.*)$') or ''))
-    parts = measured(text)
+    parts = measured(text, play); timed = frames.of(text, play); config = json.loads((play/'config.json').read_text(encoding='utf-8')); known = config.get('pc', {})
     inside = lambda rows, end, long: [v for t, v in rows if end - long <= t <= end]
     which, gpu = played_on(in_step(table(play/'gpu.csv', False), hw := table(play/'hw.csv', True)), find(r'(?m)^native +(.+?), driver'))
     card = [r for p in parts for r in inside(gpu, p[1], p[3])]; pc = [r for p in parts for r in inside(hw, p[1], p[3])]
-    up = tools.upscaler(text); wait = tools.waited(text); cold = tools.cold(text)
-    say('', '=' * 78, f'TEQUILA BENCHMARK   {scene}   {time.strftime("%Y-%m-%d %H:%M")}', '=' * 78,
-        f'Build       {find(r"TEQUILA-BUILD-ID:([^;]+)") or "?"}   (folder {build})',
+    made_as = find(r'tequila build version="([^"]+)"'); up = tools.upscaler(text); wait = tools.waited(text); cold = tools.cold(text)
+    say('', '=' * 78, f'TEQUILA BENCHMARK   {scene}   {share.played(text)} GMT', '=' * 78,
+        f'Tequila     {made_as or "?"}, build {find(r"TEQUILA-BUILD-ID:([^;]+)") or "?"}   (folder {build})',
         f'Graphics    {(graphics := find(r"(?m)^native +(.+?), driver") or "?")}, driver {tools.driver_number(graphics, find(r", driver ([0-9.]+)") or "?")}',
-        f'Processor   {find(r"the PC: (.+?), [0-9]+ threads") or "?"}',
-        f'Memory      {find(r"; ([0-9.]+ GiB) of memory") or "?"}',
+        *([f'Windows     {known["windows"]}, build {known["build"]}'] if known.get('windows') else []),
+        f'Processor   {known.get("processor") or find(r"the PC: (.+?), [0-9]+ threads") or "?"}',
+        f'Memory      {known.get("memory") or find(r"; ([0-9.]+ GiB) of memory") or "?"}',
         f'Upscaler    {up["line"]}   (what the game drew > what it made of it)',
         f'Screen      {up["screen"] or "?"}' + (f', the picture of {up["output"]} in the middle of it. --resolution {up["screen"]} measures the whole screen' if up['screen'] and up['screen'] != up['output'] else ''),
-        'Picture     ' + ', '.join(f'{label} {settings[k]}' for k, label in (('ray_reconstruction', 'ray reconstruction'), ('frame_generation', 'frame generation'), ('reflex', 'reflex')) if k in settings),
+        'Picture     ' + ', '.join([f'ray tracing {share.rays(text, settings, share.variables(config))}', f'ray reconstruction {("on" if up["rays"] else "asked for, but not at work") if asks(settings) else "off"}', *([f'DLSS preset {up["preset"] or "?"}' + (' (of Ray Reconstruction)' if up['rays'] else '')] if up['name'] == 'DLSS' else []), *(f'{label} {settings[k]}' for k, label in (('motion_blur', 'motion blur'), ('frame_generation', 'frame generation'), ('reflex', 'reflex')) if k in settings)]),
+        'Variables   ' + (', '.join(f'{k}={v}' for k, v in share.variables(config).items()) or 'no LARP_ variable was set for this run') + (f'. Of Windows, and not passed on: {", ".join(config["left_out"])}' if config.get('left_out') else ''),
+        *(f'Place       {p[0]}: {w}' for p in parts if (w := share.place(scene, p[0]))),
         f'Profile     {tools.PROFILES[profile]}   (--profile {profile}; the game ran as {find(CONSOLE) or "?"})',
         f'Display     {overlay}   (compare only runs with the same display)',
         f'Warm-up     {warmed}', 'Shaders     ' + ('the log does not say whether a frame waited for one' if wait is None else f'{"NOT " if cold else ""}all there: {wait[0]} ms waited for them in the measured parts, {wait[1]} drawings left out meanwhile' if any(wait) else 'all there, no measured frame waited for one'))
     if crashed: say(f'Repeated    the game hung, crashed or lost the scene in {", ".join(crashed)}, this is the next attempt')
-    wide = max(len(p[0]) for p in parts) + 2
-    say('', f'{"PART":{wide}}{"SECONDS":>8}{"FPS":>8}{"1% LOW":>8}{"LONGEST FRAME":>15}{"CARD BUSY":>11}{"CARD CLOCK":>12}{"CARD TEMP":>11}')
-    for n, end, frames, long, fps, low, worst, _ in parts:
-        g = inside(gpu, end, long)
-        say(f'{n:{wide}}{long:8.0f}{fps:8.1f}{low:8.1f}{worst:12.0f} ms' + (f'{shown(mean([r[1] for r in g]), "9.0f", "%")}{shown(mean([r[2] for r in g]), "8.0f", "MHz")}{shown(mean([r[4] for r in g]), "9.0f", "C")}' if g else ''))
-    total = sum(p[3] for p in parts); all_fps = sum(p[2] for p in parts) / total
-    say('-' * (wide + 73), f'{"OVERALL":{wide}}{total:8.0f}{all_fps:8.1f}{sum(p[5] * p[3] for p in parts) / total:8.1f}{max(p[6] for p in parts):12.0f} ms')
+    wide = max(len(p[0]) for p in parts) + 2; number = lambda v, size, digits=1: f'{"?" if v is None else frames.cut(v, digits) if digits else v:>{size}}'
+    say('', f'{"PART":{wide}}{"SECONDS":>8}{"BASE FPS" if fg else "FPS":>9}{"0.1% LOW":>10}{"1% LOW":>8}{"P90 ms":>8}{"P95 ms":>8}{"P99 ms":>8}{"LONGEST":>10}{"STUTTERS":>10}')
+    line = lambda n, p: f'{n:{wide}}{p["seconds"]:8.0f}{number(p["fps"], 9)}{number(p["low01"], 10)}{number(p["low"], 8)}' + ''.join('?'.rjust(8) if p[k] is None else f'{p[k]:8.1f}' for k in ('p90', 'p95', 'p99')) + f'{p["longest"]:7.0f} ms{number(p["stutters"], 10, 0)}'
+    say(*(line(p['name'], p) for p in timed), '-' * (wide + 79), line('OVERALL', frames.overall(timed)))
+    if card:
+        say('', f'{"PART":{wide}}{"CARD BUSY":>11}{"CARD CLOCK":>12}{"CARD TEMP":>11}')
+        for p in parts:
+            if g := inside(gpu, p[1], p[3]): say(f'{p[0]:{wide}}{shown(mean([r[1] for r in g]), "9.0f", "%")}{shown(mean([r[2] for r in g]), "8.0f", "MHz")}{shown(mean([r[4] for r in g]), "9.0f", "C")}')
     if card:
         _, top, full = tools.cards().get(which, ('', None, None)); gb = lambda v: v / 1024 if v is not None else None
         say('', f'Graphics card   {shown(mean([r[1] for r in card]), ".0f", "%")} busy, {shown(mean([r[2] for r in card]), ".0f", "MHz")}, {shown(mean([r[5] for r in card]), ".0f", "W")}, at most {shown(most([r[4] for r in card]), ".0f", "C")}')
@@ -159,11 +178,13 @@ def summary(name, build, scene, text, looked, overlay, asked, fg=None, unlocker=
         if gone := [k for k in line if own[k] is None]: say(f'                not known for the game alone: {", ".join(gone)}. Whole PC has it with all other programs')
         first = hw[0][1]; was = lambda v: f' ({v / 1024:.1f} GB before the game)' if v else ''
         say(f'Whole PC        processor {mean([r[0] for r in pc]):.0f} %, its busiest thread {mean([r[1] for r in pc]):.0f} %, memory {max(r[2] for r in pc) / 1024:.1f} GB{was(first[2] if not first[4] else 0)}' + (f', graphics memory {shown(gb(most([r[0] for r in card])), ".1f", "GB")} of {shown(gb(full), ".1f", "GB")}{was(gpu[0][1][0] if not first[4] else 0)}' if card else ''))
+    if known.get('usable_mib') and (full_ := most([r[2] for r in pc]) or 0) > FULL * known['usable_mib']: warn.append(f'The memory of the PC was nearly full ({full_ / 1024:.1f} of {known["usable_mib"] / 1024:.1f} GB). Windows then moves things to the disk, which makes stutters. Close other programs completely and run again.')
+    if gpu and not (hw and hw[0][1][4]) and (top_ := tools.cards().get(which, ('', None, None))[2]) and (had := gpu[0][1][0] or 0) > TAKEN * top_ and had > 1536: warn.append(f'Other programs held {had / 1024:.1f} of the {top_ / 1024:.0f} GB of graphics memory before the game started. Close them completely and run again.')
     busy, who = other_programs(play/'others.csv', [(p[1], p[3]) for p in parts])
     if busy is not None:
         named = ', '.join(f'{n} {v:.1f} %' for v, n in who if v >= .1); say(f'Other programs  {busy:.1f} % of the processor' + (f' (most: {named})' if named else ''))
         if busy > BESIDE: (never if busy > 2 * BESIDE else warn).append(f'Other programs used {busy:.0f} % of the processor ({named}). That costs fps where the processor sets the pace. Close them and run again.')
-    if rest := json.loads((play/'config.json').read_text(encoding='utf-8')).get('card_before', {}).get(str(which)):
+    if rest := config.get('card_before', {}).get(str(which)):
         taken = rest[0] * rest[1] / top if card and top else 0; say(f'Before the game  the card was {rest[0]:.0f} % busy at {rest[1]:.0f} MHz' + (f', {taken:.0f} % of what it can do' if taken >= 1 else ', as good as idle'))
         if taken > BESIDE: (never if taken > 2 * BESIDE else warn).append(f'Another program kept the graphics card {rest[0]:.0f} % busy at {rest[1]:.0f} MHz before the game started: a video, a recording, a wallpaper that moves? Close it and run again.')
     holds = held_back(text, settings, generated, fg, unlocker)
@@ -173,8 +194,9 @@ def summary(name, build, scene, text, looked, overlay, asked, fg=None, unlocker=
     if (ran := find(CONSOLE)) and not ran.endswith(tools.PROFILES[tools.profile(profile)[0]]): invalid(name, f'The game ran as {ran}, and the profile {profile} is another console.')
     if holds: invalid(name, f'This run is not what it should be: {"; ".join(holds)}. The fps are not those this PC can do.')
     if fg:
-        shown_ = with_generated(text)
-        say('', f'FRAME GENERATION {fg}{" with the MFG Unlocker" if unlocker else ""}', *(f'  {p[0]:<16}{p[4]:.0f} fps rendered, {v:.0f} shown' for p in parts if (v := mean([v for t, v in shown_ if p[1] - p[3] <= t <= p[1]])) is not None))
+        say('', f'FRAME GENERATION {fg}{" with the MFG Unlocker" if unlocker else ""}', f'  {"PART":{wide}}{"RENDERED (BASE)":>17}{"GENERATED":>11}{"ON THE SCREEN":>15}',
+            *(f'  {p[0]:{wide}}{frames.cut(p[4]):>17}{frames.cut(max(0, v - p[4])):>11}{frames.cut(v):>15}   fps' for p in parts if (v := on_screen(text, p[1], p[3], p[4])) is not None),
+            '  The game answers to your hands at the base fps. The table of the parts is about these alone.')
         each = [(float(x), int(n)) for x, n in re.findall(r'Streamline showed ([\d.]+) pictures to each of (\d+) frames', text)]; got = sum(x * n for x, n in each) / max(1, sum(n for _, n in each))
         if each and got < .9 * int(fg[0]): never.append(f'{fg} was asked for, but only {got:.1f} pictures were shown to each frame.' + ('' if unlocker else ' The card may need --mfg-unlocker for that.'))
     if unlocker and tools.menu_opened(play/'unlocker.log'): never.append('The menu of the MFG Unlocker was open over the game. It covers the scene and costs frames. Do not compare this run with others, and do not press its key (Backspace) during a run.')
@@ -194,14 +216,24 @@ def summary(name, build, scene, text, looked, overlay, asked, fg=None, unlocker=
     for p in parts:
         if p[6] > 200: warn.append(f'{p[0]}: one frame took {p[6]:.0f} ms, a visible hitch.')
     say('', 'FPS             frames the game renders each second, ' + ('without the generated ones, which take time from them' if fg else 'with no V-Sync, frame limit, Reflex or generated frames'),
+        '0.1% LOW        fps during the slowest 0.1 % of frames',
         '1% LOW          fps during the slowest 1 % of frames: the closer to FPS, the smoother. OVERALL: the mean of the parts by their length',
-        'LONGEST FRAME   the worst single hitch',
+        'P90, P95, P99   90, 95 and 99 of 100 frames took no longer than this', 'LONGEST         the worst single hitch',
+        f'STUTTERS        frames that took at least {frames.TWICE} times as long as usual around them, and {frames.MORE} ms more' + ('' if timed[0]['times'] else '. This version of the game does not keep its frames: what is ? cannot be known'),
         'CARD BUSY       near 100 %: the graphics card sets the pace of that part. Well below: the processor does, and a faster card would change little. It is the whole card',
         'GAME ALONE      what the game itself used, as Windows counts it. WHOLE PC: with Windows and every other program. Processor and card are means, memory the most.\n                For Windows the card is busy while it works, for CARD BUSY (nvidia-smi) also in short pauses between: that is more, unless the card is at its limit')
     warn = never + warn; result(name, valid=True, compare=not never, warnings=warn, profile=profile, upscaler=up, warm_up=warmed, waited_for_shaders=wait, crashed=list(crashed))
     say('', f'RESULT: VALID{", WITH WARNINGS" if warn else ""}. Every part was measured completely.', *(f'WARNING: {w}' for w in warn),
         'Runs of the same build differ by about 1 to 2 %. For a comparison, run each build at least twice.')
-    say('', f'Pictures: {tools.short(play / "shots")}', f'Saved to: {tools.short(log)}')
+    text_ = '\n'.join(share.lines([name])) + '\n'; bad = report.unfit(text_)
+    try: (RESULTS/f'{name}.md').write_text(text_, encoding='utf-8', newline='\n'); made = True
+    except OSError as why: made = False; say(f'No Markdown of it: {why.strerror}')
+    say('', f'Pictures: {tools.short(play / "shots")}', f'Saved to: {tools.short(log)}', *([f'As Markdown, to paste into GitHub or Discord: {tools.short(RESULTS / f"{name}.md")}'] if made else []), *([f'Look at it before you publish it: {"; ".join(f"line {n}, {what}" for n, what in bad)}'] if bad else []))
+
+
+def listed():
+    try: return subprocess.run(['tasklist', '/fo', 'csv', '/nh'], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace', timeout=20).stdout
+    except (OSError, subprocess.TimeoutExpired): return ''
 
 
 def asks(settings): return settings.get('ray_reconstruction', 'off') != 'off'
@@ -275,6 +307,7 @@ def menu():
   3  Long     7 minutes measured, about 11 minutes in all
   4  Another scene
   5  Another console profile (now Series S; then choose the scene)
+  6  Copy the last result as Markdown, for GitHub or Discord
 """)
     want = {'1': 'short', '2': 'medium', '3': 'long'}; profile = 'series-s'; names = list(tools.PROFILES)
     try:
@@ -282,6 +315,7 @@ def menu():
             if v == '5':
                 print('\n' + '\n'.join(f'  {i}  {tools.PROFILES[n]}' for i, n in enumerate(names, 1)) + '\n'); v = input('Number of the profile: ').strip().strip('"').lower()
                 profile = names[int(v) - 1] if v in '1234' and v else v if v in names else profile; print(f'Profile: {tools.PROFILES[profile]}'); continue
+            if v == '6': subprocess.run([sys.executable, 'share.py', '--copy']); continue
             if v == '4': subprocess.run([sys.executable, 'scenes.py', 'list']); v = input('Name of the scene: ').strip().strip('"')
             v = want.get(v, v)
             if v in scenes(): return ['--scene', v, '--profile', profile]
@@ -343,7 +377,7 @@ def main():
     a = sys.argv[1:]
     if a == ['--menu']: a = menu()
     if {'-h', '--help'} & set(a): sys.exit(__doc__)
-    tools.pillow()
+    tools.pillow(); clip = '--copy' in a; a = [x for x in a if x != '--copy']
     warm, never = (bool(a.count(o)) for o in ('--warm-up', '--no-warm-up')); a = [x for x in a if x not in ('--warm-up', '--no-warm-up')]
     if warm and never: sys.exit('--warm-up and --no-warm-up are both there. Take one')
     asked_for = option(a, '--scene'); scene = asked_for or 'short'; build = option(a, '--build'); profile = tools.profile_in(a); beside = option(a, '--compare', many=True)
@@ -366,6 +400,8 @@ def main():
     mark = warm_mark(build, scene); warm = warm or not never and not mark.exists()
     room(build, warm)
     print(f'Running {scene} on {build} as {tools.PROFILES[profile]}: about {(1 + warm) * (MINUTES.get(scene) or round((max(at, default=0) + 150) / 60))} minutes{", warm-up and measurement" if warm else ""}. Please do not touch the PC until the result appears.', flush=True)
+    print('Close every other program completely first, also those beside the clock: browser, chat, launchers, recording, moving wallpapers. They take processor, memory and graphics memory from the game.'
+          + (f' Large at the moment: {", ".join(f"{n} {gb:.1f} GB" for gb, n in big)}.' if (big := tools.largest(listed())) else ''), flush=True)
     def played(first, again):
         """Plays the scene, and once more after a hang, or after a run that was not warm if `again`. (name of the last run, what it said, whether it was repeated as not warm, the runs that hung or crashed before it)"""
         global log
@@ -412,6 +448,7 @@ def main():
     if few := [s for s in short if s[1] > .5 * s[2]]: invalid(name, f'Most of the traffic of a part never appeared: {few[0][1]} of the {few[0][2]} vehicles of {few[0][0]} were missing.')
     summary(name, build, scene, text, out, overlay, [v for o, v in zip(a, a[1:]) if o == '--ini'] + [v[6:] for v in a if v.startswith('--ini=')], made[1].split('=')[1] if made else None, '--mfg-unlocker' in a, profile, warmed, not never, crashed, short, [x if x.startswith('--') else f'--set {x}' for x in a if x.split('=')[0] in ('--record', '--burst') or x.upper().startswith('LARP_CAPTURE')])
     mark.parent.mkdir(parents=True, exist_ok=True); mark.touch()
+    if clip: import share; print('Copied to the clipboard, as Markdown.' if (f := RESULTS/f'{name}.md').is_file() and share.copy(f.read_text(encoding='utf-8')) else 'Windows did not take it into the clipboard: python share.py --copy tries again.', flush=True)
     if beside:
         o = subprocess.run([sys.executable, 'compare.py', *beside, '--', name], capture_output=True, text=True, encoding='utf-8', env=dict(os.environ, PYTHONUTF8='1'))
         say('', f'COMPARISON   A: {", ".join(beside)}   B: this run', (o.stdout + o.stderr).rstrip())
